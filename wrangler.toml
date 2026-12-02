@@ -1,0 +1,8 @@
+name = "cleopad"
+compatibility_date = "2025-10-01"
+pages_build_output_dir = "dist"
+
+# Variables NO secretas pueden ir aquí. Los secretos (SUPABASE_SERVICE_ROLE_KEY) se
+# configuran en el panel de Cloudflare: Pages → cleopad → Settings → Variables and Secrets.
+# [vars]
+# SUPABASE_URL = "https://TU-PROYECTO.supabase.co"

@@ -1,0 +1,3 @@
+# Copia a .dev.vars (ignorado por git) para `npm run pages:dev`.
+SUPABASE_URL=https://TU-PROYECTO.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=

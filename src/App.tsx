@@ -1,0 +1,634 @@
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  ArrowUpRight,
+  BarChart3,
+  Check,
+  ChevronRight,
+  CircleDollarSign,
+  Copy,
+  Flame,
+  Heart,
+  ImagePlus,
+  LoaderCircle,
+  LogIn,
+  LogOut,
+  Menu,
+  MessageCircle,
+  Rocket,
+  Save,
+  Search,
+  Send,
+  Settings2,
+  ShieldCheck,
+  TrendingUp,
+  UserRound,
+  WalletCards,
+  X,
+  Zap,
+} from 'lucide-react';
+import { usePrivy } from '@privy-io/react-auth';
+import {
+  getGetCallsQueryKey,
+  getGetLaunchDraftsQueryKey,
+  getGetSavedTokensQueryKey,
+  setAuthTokenGetter,
+  useCreateCall,
+  useCreateLaunchDraft,
+  useGetCalls,
+  useGetExploreTokens,
+  useGetLaunchDrafts,
+  useGetLiveTokens,
+  useGetSavedTokens,
+  useGetSolanaBalance,
+  useLikeCall,
+  useSaveToken,
+  useUnlikeCall,
+  useUnsaveToken,
+  type Call,
+  type LaunchDraft,
+  type MarketToken,
+  fetchProfile,
+  saveProfile as saveProfileRequest,
+  uploadAvatar as uploadAvatarRequest,
+  type UserProfile,
+} from '@/lib/api';
+import { useQueryClient } from '@tanstack/react-query';
+import { Route, Switch, Router as WouterRouter } from 'wouter';
+import NotFound from '@/pages/not-found';
+
+type Tab = 'explorar' | 'lanzar' | 'calls' | 'live' | 'perfil';
+type CallsFilter = 'all' | 'new' | 'saved';
+
+function formatPrice(value: number) {
+  return `$${value.toLocaleString('en-US', { maximumSignificantDigits: 6 })}`;
+}
+
+function formatUsd(value: number | null | undefined) {
+  if (value == null) return '—';
+  return `$${new Intl.NumberFormat('es-ES', {
+    notation: 'compact',
+    maximumFractionDigits: 2,
+  }).format(value)}`;
+}
+
+function shortAddress(value: string, start = 5, end = 4) {
+  return value.length > start + end + 3 ? `${value.slice(0, start)}…${value.slice(-end)}` : value;
+}
+
+function readableError(error: unknown, fallback: string) {
+  return error instanceof Error ? error.message : fallback;
+}
+
+function Header({ setTab, notify }: { setTab: (tab: Tab) => void; notify: (message: string) => void }) {
+  const { login, logout, authenticated, ready } = usePrivy();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  return (
+    <header className="fixed inset-x-0 top-0 z-40 border-b border-zinc-800/80 bg-[#0d0d0f]/90 backdrop-blur-xl">
+      <div className="mx-auto flex h-[68px] max-w-[480px] items-center justify-between px-4">
+        <button className="flex items-center gap-2" onClick={() => setTab('explorar')} data-testid="button-logo">
+          <span className="grid size-8 place-items-center rounded-[10px] bg-lime-300 text-zinc-950"><Zap size={18} strokeWidth={3} /></span>
+          <span className="text-[17px] font-black tracking-[-0.06em] text-zinc-100">CLEOPAD<span className="text-lime-300">.</span></span>
+        </button>
+        <div className="flex items-center gap-2">
+          {authenticated && <div className="hidden items-center gap-1.5 rounded-full border border-lime-300/20 bg-lime-300/10 px-2.5 py-1.5 text-[10px] font-semibold text-lime-300 min-[370px]:flex"><span className="size-1.5 animate-pulse-dot rounded-full bg-lime-300" /> Activo</div>}
+          {authenticated ? (
+            <button onClick={() => void logout()} className="flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-900 px-3 py-2 text-[11px] font-bold text-zinc-100 transition hover:border-lime-300 hover:text-lime-300" data-testid="button-connect">
+              <LogOut size={14} /><span>Desconectar</span>
+            </button>
+          ) : (
+            <button onClick={() => void login()} disabled={!ready} className="flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-900 px-3 py-2 text-[11px] font-bold text-zinc-100 transition hover:border-lime-300 hover:text-lime-300 disabled:opacity-50" data-testid="button-connect">
+              <WalletCards size={14} /><span>Conectar wallet</span>
+            </button>
+          )}
+          <button onClick={() => setMenuOpen(!menuOpen)} className="grid size-9 place-items-center rounded-full text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100" aria-label="Abrir menú" data-testid="button-menu">
+            {menuOpen ? <X size={18} /> : <Menu size={18} />}
+          </button>
+        </div>
+      </div>
+      {menuOpen && (
+        <div className="mx-auto max-w-[480px] border-t border-zinc-800 bg-zinc-950 px-4 py-3">
+          <button onClick={() => { setTab('perfil'); setMenuOpen(false); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm text-zinc-300 hover:bg-zinc-900" data-testid="button-menu-profile"><UserRound size={16} /> Mi perfil <ChevronRight className="ml-auto" size={15} /></button>
+          <button onClick={() => { notify('Las preferencias de cuenta se gestionan desde tu sesión de Privy'); setMenuOpen(false); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm text-zinc-300 hover:bg-zinc-900" data-testid="button-menu-settings"><Settings2 size={16} /> Preferencias <ChevronRight className="ml-auto" size={15} /></button>
+        </div>
+      )}
+    </header>
+  );
+}
+
+function BottomNav({ tab, setTab }: { tab: Tab; setTab: (tab: Tab) => void }) {
+  const items: { key: Tab; label: string; icon: typeof Search }[] = [
+    { key: 'explorar', label: 'Explorar', icon: Search },
+    { key: 'lanzar', label: 'Lanzar', icon: Rocket },
+    { key: 'calls', label: 'Calls', icon: BarChart3 },
+    { key: 'live', label: 'En Vivo', icon: Flame },
+    { key: 'perfil', label: 'Perfil', icon: UserRound },
+  ];
+  return (
+    <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-zinc-800/90 bg-[#0d0d0f]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl">
+      <div className="mx-auto flex h-[72px] max-w-[480px] items-center justify-around px-2">
+        {items.map(({ key, label, icon: Icon }) => <button key={key} onClick={() => setTab(key)} className={`relative flex min-w-[56px] flex-col items-center gap-1.5 py-2 text-[10px] font-semibold transition ${tab === key ? 'text-lime-300' : 'text-zinc-500 hover:text-zinc-200'}`} data-testid={`nav-${key}`}><Icon size={19} strokeWidth={tab === key ? 2.5 : 1.8} />{label}{tab === key && <span className="absolute -bottom-0.5 size-1 rounded-full bg-lime-300" />}</button>)}
+      </div>
+    </nav>
+  );
+}
+
+function StatPill({ icon: Icon, value, label }: { icon: typeof TrendingUp; value: string; label: string }) {
+  return <div className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/80 px-3 py-2"><Icon size={15} className="text-lime-300" /><div><p className="font-mono text-[12px] font-medium text-zinc-100">{value}</p><p className="text-[9px] uppercase tracking-wider text-zinc-500">{label}</p></div></div>;
+}
+
+function MarketSkeleton() {
+  return <div className="space-y-3" aria-label="Cargando tokens" data-testid="market-loading">
+    {[1, 2, 3].map((item) => <div key={item} className="animate-pulse rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4"><div className="flex gap-3"><div className="size-11 rounded-xl bg-zinc-800" /><div className="flex-1 space-y-2 pt-1"><div className="h-3 w-28 rounded bg-zinc-800" /><div className="h-3 w-40 rounded bg-zinc-800/70" /></div></div><div className="mt-5 grid grid-cols-2 gap-3"><div className="h-9 rounded bg-zinc-800/70" /><div className="h-9 rounded bg-zinc-800/70" /><div className="h-9 rounded bg-zinc-800/70" /><div className="h-9 rounded bg-zinc-800/70" /></div></div>)}
+  </div>;
+}
+
+function MarketError({ retry, message }: { retry: () => void; message: string }) {
+  return <div className="rounded-2xl border border-red-400/20 bg-red-400/5 p-4" role="alert" data-testid="market-error"><p className="text-sm font-semibold text-red-200">No se cargaron los datos del mercado</p><p className="mt-1 break-words text-xs leading-relaxed text-red-200/70">{message}</p><button onClick={retry} className="mt-4 rounded-lg border border-red-300/30 px-3 py-2 text-xs font-bold text-red-100 hover:bg-red-300/10" data-testid="button-retry-market">Reintentar</button></div>;
+}
+
+function TokenCard({ token, saved, busy, onSave, notify }: {
+  token: MarketToken;
+  saved: boolean;
+  busy: boolean;
+  onSave: () => void;
+  notify: (message: string) => void;
+}) {
+  const positive = token.change24h >= 0;
+  const share = async () => {
+    try {
+      await navigator.clipboard.writeText(token.address);
+      notify('Dirección copiada');
+    } catch {
+      notify(token.address);
+    }
+  };
+
+  return <article className="animate-fade-up rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4 transition hover:border-zinc-700" data-testid={`card-token-${token.address}`}>
+    <div className="flex items-start justify-between gap-3">
+      <div className="flex min-w-0 items-center gap-3">
+        {token.imageUrl ? <img src={token.imageUrl} alt="" className="size-11 shrink-0 rounded-xl object-cover" loading="lazy" /> : <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-lime-300/15 text-lg font-black text-lime-300">{token.symbol.slice(0, 1).toUpperCase()}</div>}
+        <div className="min-w-0"><div className="flex items-center gap-1.5"><h3 className="max-w-[155px] truncate font-mono text-sm font-medium text-zinc-100">${token.symbol}</h3><span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-zinc-500">Solana</span></div><p className="mt-0.5 truncate text-xs text-zinc-500">{token.name}</p></div>
+      </div>
+      <button onClick={onSave} disabled={busy} className={`grid size-8 shrink-0 place-items-center rounded-lg transition disabled:opacity-50 ${saved ? 'bg-lime-300 text-zinc-950' : 'text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200'}`} data-testid={`button-save-token-${token.address}`} aria-label={saved ? 'Quitar de guardados' : 'Guardar token'}><Heart size={15} fill={saved ? 'currentColor' : 'none'} /></button>
+    </div>
+    <div className="mt-5 flex items-end justify-between gap-2"><div><p className="font-mono text-xl font-medium tracking-tight text-zinc-100">{formatPrice(token.priceUsd)}</p><p className={`mt-1 text-xs font-semibold ${positive ? 'text-lime-300' : 'text-red-300'}`}>{positive ? '+' : ''}{token.change24h.toFixed(2)}% <span className="font-normal text-zinc-600">24h</span></p></div><p className="max-w-[130px] truncate text-right font-mono text-[10px] text-zinc-500">{shortAddress(token.address, 7, 5)}</p></div>
+    <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-3 border-t border-zinc-800/80 pt-3">
+      <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Volumen 24h</p><p className="mt-1 font-mono text-xs text-zinc-200">{formatUsd(token.volume24h)}</p></div>
+      <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Liquidez</p><p className="mt-1 font-mono text-xs text-zinc-200">{formatUsd(token.liquidityUsd)}</p></div>
+      <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Market cap / FDV</p><p className="mt-1 font-mono text-xs text-zinc-200">{formatUsd(token.marketCap)}</p></div>
+      <div className="flex items-end justify-end gap-3"><button onClick={() => void share()} className="flex items-center gap-1 text-[10px] font-semibold text-zinc-500 hover:text-zinc-200" aria-label="Copiar dirección"><Send size={12} /> Copiar</button><a href={`https://dexscreener.com/solana/${encodeURIComponent(token.pairAddress)}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-[10px] font-semibold text-lime-300 hover:text-lime-200">Ver <ArrowUpRight size={12} /></a></div>
+    </div>
+  </article>;
+}
+
+function TokenFeed({ tokens, isLoading, isFetching, error, refetch, notify, userId, authenticated, title }: {
+  tokens: MarketToken[] | undefined;
+  isLoading: boolean;
+  isFetching: boolean;
+  error: unknown;
+  refetch: () => void;
+  notify: (message: string) => void;
+  userId: string | null;
+  authenticated: boolean;
+  title: string;
+}) {
+  const queryClient = useQueryClient();
+  const savedQuery = useGetSavedTokens({
+    query: { enabled: authenticated, staleTime: 20_000, refetchInterval: 60_000, queryKey: [...getGetSavedTokensQueryKey(), userId ?? 'guest'] },
+  });
+  const saveMutation = useSaveToken();
+  const unsaveMutation = useUnsaveToken();
+  const [busyAddress, setBusyAddress] = useState<string | null>(null);
+  const savedAddresses = new Set((savedQuery.data ?? []).map((item) => item.tokenAddress));
+
+  const toggleSaved = async (token: MarketToken) => {
+    if (!authenticated) {
+      notify('Conecta tu wallet para guardar tokens');
+      return;
+    }
+    setBusyAddress(token.address);
+    try {
+      if (savedAddresses.has(token.address)) {
+        await unsaveMutation.mutateAsync({ tokenAddress: token.address });
+        notify(`$${token.symbol} quitado de guardados`);
+      } else {
+        await saveMutation.mutateAsync({ data: { tokenAddress: token.address } });
+        notify(`$${token.symbol} guardado`);
+      }
+      await queryClient.invalidateQueries({ queryKey: getGetSavedTokensQueryKey() });
+    } catch (saveError) {
+      notify(readableError(saveError, 'No se pudo actualizar el favorito'));
+    } finally {
+      setBusyAddress(null);
+    }
+  };
+
+  if (isLoading && !tokens) return <MarketSkeleton />;
+  if (error && !tokens) return <MarketError retry={refetch} message={readableError(error, 'Error de red')} />;
+  if (!tokens?.length) return <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-5 text-sm text-zinc-500" data-testid="market-empty">DexScreener no devolvió pares de Solana para este momento. <button onClick={refetch} className="ml-1 font-semibold text-lime-300">Reintentar</button></div>;
+
+  return <div className="space-y-3" data-testid={`token-feed-${title.toLowerCase().replaceAll(' ', '-')}`}>
+    <div className="flex items-center justify-between"><p className="text-[10px] uppercase tracking-wider text-zinc-600">{tokens.length} pares de Solana</p><button onClick={refetch} disabled={isFetching} className="flex items-center gap-1 text-xs font-semibold text-zinc-500 hover:text-lime-300 disabled:opacity-50" data-testid={`button-refresh-${title.toLowerCase()}`}>{isFetching ? <><LoaderCircle size={13} className="animate-spin" /> Actualizando</> : <>Actualizar <TrendingUp size={13} /></>}</button></div>
+    {tokens.map((token) => <TokenCard key={token.address} token={token} saved={savedAddresses.has(token.address)} busy={busyAddress === token.address} onSave={() => void toggleSaved(token)} notify={notify} />)}
+  </div>;
+}
+
+function Explore({ setTab, notify, userId, authenticated }: { setTab: (tab: Tab) => void; notify: (message: string) => void; userId: string | null; authenticated: boolean }) {
+  const market = useGetExploreTokens({ query: { refetchInterval: 35_000, staleTime: 20_000 } });
+  const data = market.data ?? [];
+  const totalVolume = data.reduce((sum, token) => sum + token.volume24h, 0);
+  return <div className="space-y-7">
+    <section className="pt-2"><div className="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-lime-300"><span className="size-1.5 animate-pulse-dot rounded-full bg-lime-300" /> Terminal social</div><h1 className="max-w-[340px] text-[38px] font-black leading-[.95] tracking-[-0.065em] text-zinc-100">Descubre antes<br /><span className="text-lime-300">que el mercado.</span></h1><p className="mt-4 max-w-[310px] text-sm leading-relaxed text-zinc-500">Pares nuevos de Solana, datos claros y una comunidad que se mueve rápido.</p></section>
+    <div className="grid grid-cols-2 gap-2"><StatPill icon={Search} value={market.isLoading ? '…' : String(data.length)} label="Pares activos" /><StatPill icon={TrendingUp} value={market.isLoading ? '…' : formatUsd(totalVolume)} label="Volumen 24h" /></div>
+    <section><div className="mb-3"><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-lime-300">Radar de hoy</p><h2 className="mt-1 text-xl font-bold tracking-tight text-zinc-100">Tokens nuevos y en movimiento</h2></div><TokenFeed tokens={market.data} isLoading={market.isLoading} isFetching={market.isFetching} error={market.error} refetch={() => void market.refetch()} notify={notify} userId={userId} authenticated={authenticated} title="Radar" /></section>
+    <section className="relative overflow-hidden rounded-2xl border border-lime-300/25 bg-lime-300 p-5 text-zinc-950"><div className="absolute -right-8 -top-8 size-36 rounded-full border-[18px] border-zinc-950/10" /><div className="relative"><div className="mb-5 flex items-center justify-between"><div className="grid size-9 place-items-center rounded-xl bg-zinc-950 text-lime-300"><Rocket size={18} /></div><span className="rounded-full bg-zinc-950/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider">Borrador primero</span></div><h2 className="max-w-[280px] text-2xl font-black leading-tight tracking-[-0.04em]">Prepara tu proyecto.</h2><p className="mt-2 max-w-[270px] text-sm leading-relaxed text-zinc-800">Guarda una ficha de lanzamiento. No crea un token ni gasta fondos.</p><button onClick={() => setTab('lanzar')} className="mt-5 flex items-center gap-2 rounded-xl bg-zinc-950 px-4 py-3 text-xs font-bold text-lime-300 transition hover:bg-zinc-800" data-testid="button-cta-launch">Guardar borrador <ArrowUpRight size={15} /></button></div></section>
+  </div>;
+}
+
+function Live({ notify, userId, authenticated }: { notify: (message: string) => void; userId: string | null; authenticated: boolean }) {
+  const market = useGetLiveTokens({ query: { refetchInterval: 35_000, staleTime: 20_000 } });
+  return <section className="space-y-7 pt-2">
+    <div><div className="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-orange-300"><span className="size-1.5 animate-pulse-dot rounded-full bg-orange-300" /> Mercado en vivo</div><h1 className="text-4xl font-black leading-[.95] tracking-[-0.06em] text-zinc-100">Lo que está<br /><span className="text-orange-300">pasando ahora.</span></h1><p className="mt-4 text-sm leading-relaxed text-zinc-500">Tendencias de Solana clasificadas por impulso público en DexScreener.</p></div>
+    <div className="rounded-2xl border border-orange-300/20 bg-gradient-to-br from-orange-300/10 to-transparent p-5"><div className="flex items-center justify-between"><div className="flex items-center gap-2 text-xs font-bold text-orange-200"><span className="size-2 animate-pulse-dot rounded-full bg-orange-300" /> Datos de DexScreener</div><span className="font-mono text-[10px] text-zinc-600">actualización automática · 35 s</span></div><p className="mt-4 text-xs leading-relaxed text-zinc-500">Sin contadores de audiencia ni actividad inventada; solo datos de mercado públicos.</p></div>
+    <div><h2 className="mb-3 text-xl font-bold text-zinc-100">Tokens en tendencia</h2><TokenFeed tokens={market.data} isLoading={market.isLoading} isFetching={market.isFetching} error={market.error} refetch={() => void market.refetch()} notify={notify} userId={userId} authenticated={authenticated} title="Live" /></div>
+  </section>;
+}
+
+function Calls({ notify, userId, authenticated }: { notify: (message: string) => void; userId: string | null; authenticated: boolean }) {
+  const { user, login } = usePrivy();
+  const queryClient = useQueryClient();
+  const callsQuery = useGetCalls({ query: { refetchInterval: 30_000, staleTime: 10_000, queryKey: [...getGetCallsQueryKey(), userId ?? 'guest'] } });
+  const savedQuery = useGetSavedTokens({ query: { enabled: authenticated, staleTime: 20_000, queryKey: [...getGetSavedTokensQueryKey(), userId ?? 'guest'] } });
+  const createCall = useCreateCall();
+  const likeCall = useLikeCall();
+  const unlikeCall = useUnlikeCall();
+  const [filter, setFilter] = useState<CallsFilter>('all');
+  const [text, setText] = useState('');
+  const [tag, setTag] = useState('');
+  const [tokenAddress, setTokenAddress] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [busyCall, setBusyCall] = useState<number | null>(null);
+  const savedAddresses = new Set((savedQuery.data ?? []).map((token) => token.tokenAddress));
+
+  const visibleCalls = useMemo(() => (callsQuery.data ?? []).filter((call) => {
+    if (filter === 'new') return Date.now() - new Date(call.createdAt).getTime() <= 24 * 60 * 60 * 1000;
+    if (filter === 'saved') return Boolean(call.tokenAddress && savedAddresses.has(call.tokenAddress));
+    return true;
+  }), [callsQuery.data, filter, savedQuery.data]);
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setFormError(null);
+    if (!authenticated) {
+      void login();
+      return;
+    }
+    try {
+      const handle = user?.twitter?.username ? `@${user.twitter.username}` : user?.email?.address ?? `usuario-${user?.id.slice(-6) ?? ''}`;
+      const embeddedWallet = user?.linkedAccounts.find((account) => account.type === 'wallet' && account.chainType === 'solana' && account.walletClientType === 'privy');
+      const solanaWallet = (embeddedWallet as { address?: string } | undefined)?.address ?? (user?.wallet?.chainType === 'solana' ? user.wallet.address : null);
+      await createCall.mutateAsync({ data: {
+        authorHandle: handle.slice(0, 48),
+        wallet: solanaWallet,
+        text: text.trim(),
+        tag: tag.trim() ? `$${tag.trim().replace(/^\$/, '').toUpperCase()}` : null,
+        tokenAddress: tokenAddress.trim() || null,
+      } });
+      setText('');
+      setTag('');
+      setTokenAddress('');
+      await queryClient.invalidateQueries({ queryKey: getGetCallsQueryKey() });
+      notify('Call publicada');
+    } catch (error) {
+      setFormError(readableError(error, 'No se pudo publicar la call'));
+    }
+  };
+
+  const toggleLike = async (call: Call) => {
+    if (!authenticated) {
+      notify('Conecta tu wallet para dar like');
+      return;
+    }
+    setBusyCall(call.id);
+    try {
+      if (call.isLiked) await unlikeCall.mutateAsync({ callId: call.id });
+      else await likeCall.mutateAsync({ callId: call.id });
+      await queryClient.invalidateQueries({ queryKey: getGetCallsQueryKey() });
+    } catch (error) {
+      notify(readableError(error, 'No se pudo actualizar el like'));
+    } finally {
+      setBusyCall(null);
+    }
+  };
+
+  const copyCall = async (call: Call) => {
+    try {
+      await navigator.clipboard.writeText(`${call.text}${call.tag ? ` ${call.tag}` : ''}`);
+      notify('Call copiada');
+    } catch {
+      notify('No se pudo copiar al portapapeles');
+    }
+  };
+
+  const filters: { id: CallsFilter; label: string; testId: string }[] = [
+    { id: 'all', label: 'Todas', testId: 'filter-calls-all' },
+    { id: 'new', label: 'Nuevas', testId: 'filter-calls-new' },
+    { id: 'saved', label: 'Guardadas', testId: 'filter-calls-saved' },
+  ];
+
+  return <section className="space-y-6 pt-2">
+    <div><div className="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-lime-300"><MessageCircle size={14} /> Señales de la comunidad</div><h1 className="text-4xl font-black leading-[.95] tracking-[-0.06em] text-zinc-100">Calls sin<br /><span className="text-lime-300">ruido.</span></h1><p className="mt-4 text-sm leading-relaxed text-zinc-500">Publicaciones reales, vinculadas a una sesión verificada de Privy.</p></div>
+    {authenticated ? <form onSubmit={submit} className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4" data-testid="form-create-call">
+      <label className="block"><span className="mb-2 block text-xs font-semibold text-zinc-300">Tu tesis</span><textarea value={text} onChange={(event) => setText(event.target.value)} maxLength={1200} rows={4} placeholder="¿Qué estás viendo en el mercado?" className="w-full resize-none rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-3 text-sm text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-lime-300" required data-testid="input-call-text" /></label>
+      <div className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2">
+        <label className="block"><span className="mb-2 block text-xs font-semibold text-zinc-300">Ticker <span className="font-normal text-zinc-600">· opcional</span></span><input value={tag} onChange={(event) => setTag(event.target.value.slice(0, 28))} placeholder="BONK" className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 font-mono text-xs uppercase text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-lime-300" data-testid="input-call-tag" /></label>
+        <label className="block"><span className="mb-2 block text-xs font-semibold text-zinc-300">Dirección <span className="font-normal text-zinc-600">· opcional</span></span><input value={tokenAddress} onChange={(event) => setTokenAddress(event.target.value.trim().slice(0, 64))} placeholder="Mint address Solana" className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 font-mono text-xs text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-lime-300" data-testid="input-call-address" /></label>
+      </div>
+      {formError && <p className="text-xs leading-relaxed text-red-200" role="alert">{formError}</p>}
+      <button type="submit" disabled={createCall.isPending || !text.trim()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-lime-300 py-3 text-sm font-bold text-zinc-950 disabled:opacity-50" data-testid="button-submit-call">{createCall.isPending ? <LoaderCircle size={15} className="animate-spin" /> : <Send size={15} />} Publicar call</button>
+    </form> : <button onClick={() => void login()} className="flex w-full items-center justify-center gap-2 rounded-xl border border-lime-300/30 bg-lime-300/10 py-3 text-sm font-bold text-lime-200" data-testid="button-login-to-call"><LogIn size={15} /> Conecta Privy para publicar y dar like</button>}
+    <div className="flex gap-2 overflow-x-auto pb-1">{filters.map(({ id, label, testId }) => <button key={id} onClick={() => setFilter(id)} className={`rounded-full px-4 py-2 text-xs font-semibold ${filter === id ? 'bg-lime-300 text-zinc-950' : 'border border-zinc-800 text-zinc-500 hover:border-zinc-600 hover:text-zinc-200'}`} data-testid={testId}>{label}</button>)}</div>
+    {filter === 'saved' && <p className="text-[10px] text-zinc-600">Muestra calls asociadas a tokens que tienes guardados.</p>}
+    {callsQuery.isLoading ? <MarketSkeleton /> : callsQuery.error ? <MarketError retry={() => void callsQuery.refetch()} message={readableError(callsQuery.error, 'No se pudieron cargar las calls')} /> : visibleCalls.length === 0 ? <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6 text-center" data-testid="calls-empty"><MessageCircle className="mx-auto text-zinc-700" size={23} /><p className="mt-3 text-sm font-semibold text-zinc-300">{filter === 'all' ? 'Sé el primero en publicar' : filter === 'new' ? 'No hay calls nuevas en las últimas 24 horas' : 'Aún no hay calls de tus tokens guardados'}</p><p className="mt-1 text-xs text-zinc-600">{filter === 'all' ? 'Comparte una tesis real con la comunidad.' : 'Prueba otro filtro o guarda un token desde Explorar.'}</p></div> : <div className="space-y-3">{visibleCalls.map((call) => <article key={call.id} className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4" data-testid={`card-call-${call.id}`}>
+      <div className="flex items-start gap-3"><div className="grid size-9 shrink-0 place-items-center rounded-full border border-zinc-700 bg-zinc-800 text-zinc-400"><UserRound size={16} /></div><div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2"><p className="max-w-[180px] truncate text-sm font-bold text-zinc-100">{call.authorHandle}</p><span className="size-1 rounded-full bg-zinc-700" /><p className="text-[10px] text-zinc-600">{new Date(call.createdAt).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}</p></div>
+        <p className="mt-3 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-zinc-300">{call.text}</p>
+        {call.tag && <span className="mt-3 inline-flex rounded-md bg-lime-300/10 px-2 py-1 font-mono text-[11px] font-medium text-lime-300">{call.tag}</span>}
+        {call.tokenAddress && <p className="mt-2 font-mono text-[10px] text-zinc-600">{shortAddress(call.tokenAddress, 7, 5)}</p>}
+        <div className="mt-4 flex items-center gap-5 text-zinc-600"><button onClick={() => void toggleLike(call)} disabled={busyCall === call.id} className={`flex items-center gap-1.5 text-[11px] disabled:opacity-50 ${call.isLiked ? 'text-lime-300' : 'hover:text-zinc-200'}`} data-testid={`button-like-${call.id}`}><Heart size={15} fill={call.isLiked ? 'currentColor' : 'none'} />{call.likeCount}</button><button onClick={() => void copyCall(call)} className="ml-auto flex items-center gap-1.5 text-[11px] hover:text-zinc-200" data-testid={`button-share-call-${call.id}`}><Copy size={14} />Compartir</button></div>
+      </div></div>
+    </article>)}</div>}
+  </section>;
+}
+
+function DraftCard({ draft }: { draft: LaunchDraft }) {
+  return <article className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4" data-testid={`card-draft-${draft.id}`}>
+    <div className="flex items-center gap-3">{draft.logo ? <img src={draft.logo} alt="" className="size-12 rounded-xl object-cover" /> : <div className="grid size-12 place-items-center rounded-xl bg-lime-300 text-lg font-black text-zinc-950">{draft.symbol.slice(0, 1)}</div>}<div className="min-w-0"><p className="truncate font-semibold text-zinc-100">{draft.name}</p><p className="font-mono text-xs text-lime-300">${draft.symbol}</p></div><span className="ml-auto rounded-full border border-amber-300/20 bg-amber-300/5 px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-amber-200">Borrador</span></div>
+    <p className="mt-3 whitespace-pre-wrap text-xs leading-relaxed text-zinc-500">{draft.description || 'Sin descripción.'}</p><p className="mt-3 text-[10px] text-zinc-600">Guardado {new Date(draft.createdAt).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })}</p>
+  </article>;
+}
+
+function Launch({ notify, userId, authenticated }: { notify: (message: string) => void; userId: string | null; authenticated: boolean }) {
+  const { login } = usePrivy();
+  const queryClient = useQueryClient();
+  const drafts = useGetLaunchDrafts({ query: { enabled: authenticated, staleTime: 15_000, queryKey: [...getGetLaunchDraftsQueryKey(), userId ?? 'guest'] } });
+  const createDraft = useCreateLaunchDraft();
+  const [name, setName] = useState('');
+  const [symbol, setSymbol] = useState('');
+  const [description, setDescription] = useState('');
+  const [logo, setLogo] = useState<string | null>(null);
+  const [savedDraft, setSavedDraft] = useState<LaunchDraft | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const handleLogo = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setFormError('El logo debe ser una imagen.');
+      return;
+    }
+    if (file.size > 150_000) {
+      setFormError('El logo debe pesar menos de 150 KB para guardarlo dentro del borrador.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setLogo(reader.result);
+        setFormError(null);
+      }
+    };
+    reader.onerror = () => setFormError('No se pudo leer el archivo de imagen.');
+    reader.readAsDataURL(file);
+  };
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setFormError(null);
+    if (!authenticated) {
+      void login();
+      return;
+    }
+    try {
+      const result = await createDraft.mutateAsync({ data: {
+        name: name.trim(),
+        symbol: symbol.trim().toUpperCase(),
+        description: description.trim(),
+        logo,
+      } });
+      setSavedDraft(result);
+      setName('');
+      setSymbol('');
+      setDescription('');
+      setLogo(null);
+      await queryClient.invalidateQueries({ queryKey: getGetLaunchDraftsQueryKey() });
+      notify('Borrador guardado');
+    } catch (error) {
+      setFormError(readableError(error, 'No se pudo guardar el borrador'));
+    }
+  };
+
+  return <section className="animate-fade-up space-y-7 pt-2">
+    <div><div className="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-lime-300"><Rocket size={14} /> Crea tu señal</div><h1 className="text-4xl font-black leading-[.95] tracking-[-0.06em] text-zinc-100">Prepara un<br /><span className="text-lime-300">borrador.</span></h1><p className="mt-4 max-w-[320px] text-sm leading-relaxed text-zinc-500">Guarda los datos de tu proyecto en tu cuenta Privy. Esto no crea un token ni envía una transacción.</p></div>
+    {savedDraft && <div className="rounded-2xl border border-lime-300/25 bg-lime-300/10 p-4" role="status" data-testid="launch-draft-success"><p className="text-[10px] font-black uppercase tracking-[0.18em] text-lime-300">Borrador guardado</p><p className="mt-2 text-sm leading-relaxed text-zinc-200"><strong>{savedDraft.name} (${savedDraft.symbol})</strong> quedó guardado. No se ha creado ningún token ni se ha gastado dinero.</p></div>}
+    {!authenticated && <button onClick={() => void login()} className="flex w-full items-center justify-center gap-2 rounded-xl border border-lime-300/30 bg-lime-300/10 py-3 text-sm font-bold text-lime-200"><LogIn size={15} /> Conecta Privy para guardar borradores</button>}
+    <form onSubmit={submit} className="space-y-4">
+      <label className="block"><span className="mb-2 block text-xs font-semibold text-zinc-300">Nombre del proyecto</span><input value={name} onChange={(event) => setName(event.target.value)} placeholder="Ej. Miso Protocol" maxLength={80} className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3 text-sm text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-lime-300" data-testid="input-project-name" required /></label>
+      <label className="block"><span className="mb-2 block text-xs font-semibold text-zinc-300">Símbolo</span><div className="flex items-center rounded-xl border border-zinc-800 bg-zinc-900 focus-within:border-lime-300"><span className="pl-4 font-mono text-sm text-lime-300">$</span><input value={symbol} onChange={(event) => setSymbol(event.target.value.replace(/[^a-z0-9]/gi, '').slice(0, 12))} placeholder="MISO" className="w-full bg-transparent px-2 py-3 font-mono text-sm uppercase text-zinc-100 outline-none placeholder:text-zinc-600" data-testid="input-project-ticker" required /></div></label>
+      <label className="block"><span className="mb-2 block text-xs font-semibold text-zinc-300">Descripción <span className="font-normal text-zinc-600">· opcional</span></span><textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder="¿Qué estás construyendo?" rows={4} maxLength={1000} className="w-full resize-none rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3 text-sm text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-lime-300" data-testid="input-project-description" /></label>
+      <div><span className="mb-2 block text-xs font-semibold text-zinc-300">Logo <span className="font-normal text-zinc-600">· opcional · máximo 150 KB</span></span><label className="flex min-h-[96px] cursor-pointer items-center justify-center gap-3 rounded-xl border border-dashed border-zinc-700 bg-zinc-900/70 p-4 text-center hover:border-lime-300">{logo ? <img src={logo} alt="Vista previa del logo" className="size-16 rounded-xl object-cover" /> : <><div className="grid size-10 place-items-center rounded-xl bg-zinc-800 text-zinc-400"><ImagePlus size={18} /></div><div><p className="text-xs font-semibold text-zinc-300">Selecciona una imagen</p><p className="mt-1 text-[10px] text-zinc-600">PNG, JPG o WebP</p></div></>}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogo} className="hidden" data-testid="input-project-logo" /></label></div>
+      {formError && <p className="rounded-xl border border-red-400/20 bg-red-400/5 p-3 text-xs leading-relaxed text-red-200" role="alert">{formError}</p>}
+      <button type="submit" className="flex w-full items-center justify-center gap-2 rounded-xl bg-lime-300 py-3.5 text-sm font-bold text-zinc-950 transition hover:bg-lime-200 disabled:opacity-50" disabled={createDraft.isPending || !name.trim() || !symbol.trim() || !authenticated} data-testid="button-submit-launch">{createDraft.isPending ? <><LoaderCircle size={16} className="animate-spin" /> Guardando...</> : <><Save size={16} /> Guardar borrador</>}</button>
+      <p className="flex items-center justify-center gap-1.5 text-center text-[10px] text-zinc-600"><ShieldCheck size={12} /> No se crea ningún token ni se envía una transacción</p>
+    </form>
+    <section className="space-y-3"><div className="flex items-end justify-between"><div><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-lime-300">Tu cuenta</p><h2 className="mt-1 text-xl font-bold text-zinc-100">Borradores guardados</h2></div><span className="font-mono text-xs text-zinc-600">{drafts.data?.length ?? 0}</span></div>
+      {!authenticated ? <p className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 text-xs text-zinc-500">Conecta Privy para consultar tus borradores guardados.</p> : drafts.isLoading ? <p className="flex items-center gap-2 py-4 text-xs text-zinc-500"><LoaderCircle size={14} className="animate-spin" /> Cargando borradores...</p> : drafts.error ? <div className="rounded-xl border border-red-400/20 bg-red-400/5 p-3 text-xs text-red-200" role="alert">{readableError(drafts.error, 'No se pudieron cargar los borradores')} <button onClick={() => void drafts.refetch()} className="ml-2 font-semibold underline">Reintentar</button></div> : drafts.data?.length ? <div className="space-y-3">{drafts.data.map((draft) => <DraftCard key={draft.id} draft={draft} />)}</div> : <p className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4 text-xs text-zinc-500">Todavía no guardaste borradores.</p>}
+    </section>
+  </section>;
+}
+
+function Profile({ notify, userId }: { notify: (message: string) => void; userId: string | null }) {
+  const { ready, authenticated, user, login } = usePrivy();
+  const email = user?.email?.address;
+  const twitter = user?.twitter;
+  const solanaAccount = user?.linkedAccounts.find((account) => account.type === 'wallet' && account.chainType === 'solana' && account.walletClientType === 'privy');
+  const wallet = (solanaAccount as { address?: string } | undefined)?.address ?? (user?.wallet?.chainType === 'solana' ? user.wallet.address : undefined);
+  const shortWallet = wallet ? `${wallet.slice(0, 5)}...${wallet.slice(-4)}` : undefined;
+  const queryClient = useQueryClient();
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [avatarUrl, setAvatarUrl] = useState('');
+  const [username, setUsername] = useState('');
+  const [bio, setBio] = useState('');
+  const [isEditing, setIsEditing] = useState(false);
+  const [isLoadingProfile, setIsLoadingProfile] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [avatarUploadError, setAvatarUploadError] = useState<string | null>(null);
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
+  const avatarFileInputRef = useRef<HTMLInputElement>(null);
+  const activeWalletRef = useRef(wallet);
+  const balance = useGetSolanaBalance(wallet ?? '', { query: { enabled: authenticated && Boolean(wallet), refetchInterval: 30_000, staleTime: 15_000 } });
+  const savedTokens = useGetSavedTokens({ query: { enabled: authenticated, staleTime: 20_000, queryKey: [...getGetSavedTokensQueryKey(), userId ?? 'guest'] } });
+  const userCalls = useGetCalls({ query: { enabled: authenticated, staleTime: 20_000, queryKey: [...getGetCallsQueryKey(), userId ?? 'guest'] } });
+
+  useEffect(() => {
+    activeWalletRef.current = wallet;
+  }, [wallet]);
+
+  useEffect(() => {
+    let isCurrent = true;
+    if (!authenticated || !wallet) {
+      setProfile(null);
+      setAvatarUrl('');
+      setUsername('');
+      setBio('');
+      setIsEditing(false);
+      setIsLoadingProfile(false);
+      setLoadError(null);
+      setSaveError(null);
+      setAvatarUploadError(null);
+      return () => { isCurrent = false; };
+    }
+
+    setIsLoadingProfile(true);
+    setLoadError(null);
+    setSaveError(null);
+    setAvatarUploadError(null);
+    setProfile(null);
+    setAvatarUrl('');
+    setUsername('');
+    setBio('');
+    const loadProfile = async () => {
+      try {
+        const savedProfile = await fetchProfile();
+        if (!isCurrent) return;
+        setProfile(savedProfile);
+        setAvatarUrl(savedProfile?.avatar_url ?? '');
+        setUsername(savedProfile?.username ?? '');
+        setBio(savedProfile?.bio ?? '');
+        setIsEditing(!savedProfile);
+      } catch (error) {
+        if (!isCurrent) return;
+        setLoadError(readableError(error, 'No se pudo cargar el perfil.'));
+        setIsEditing(true);
+      } finally {
+        if (isCurrent) setIsLoadingProfile(false);
+      }
+    };
+    void loadProfile();
+    return () => { isCurrent = false; };
+  }, [authenticated, wallet]);
+
+  const uploadAvatar = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    const uploadWallet = wallet;
+    if (!file || !uploadWallet || !user?.id) return;
+    if (!file.type.startsWith('image/')) {
+      setAvatarUploadError('Selecciona un archivo de imagen.');
+      input.value = '';
+      return;
+    }
+    if (file.size > 5_000_000) {
+      setAvatarUploadError('La imagen debe pesar menos de 5 MB.');
+      input.value = '';
+      return;
+    }
+
+    setAvatarUploadError(null);
+    setSaveError(null);
+    setIsUploadingAvatar(true);
+    try {
+      const { url } = await uploadAvatarRequest(file);
+      if (activeWalletRef.current !== uploadWallet) return;
+      setAvatarUrl(url);
+      setAvatarLoadFailed(false);
+      notify('Foto subida. Pulsa Guardar Perfil para aplicar el cambio.');
+    } catch (error) {
+      if (activeWalletRef.current !== uploadWallet) return;
+      setAvatarUploadError(readableError(error, 'No se pudo subir la imagen.'));
+    } finally {
+      input.value = '';
+      if (activeWalletRef.current === uploadWallet) setIsUploadingAvatar(false);
+    }
+  };
+
+  const saveProfile = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!wallet || isUploadingAvatar) return;
+    setIsSavingProfile(true);
+    setSaveError(null);
+    const updatedProfile: UserProfile = {
+      wallet_address: wallet,
+      avatar_url: avatarUrl.trim() || null,
+      username: username.trim() || null,
+      bio: bio.trim() || null,
+    };
+    try {
+      const savedProfile = await saveProfileRequest(updatedProfile);
+      setProfile(savedProfile);
+      setIsEditing(false);
+      notify('Perfil guardado');
+    } catch (error) {
+      setSaveError(readableError(error, 'No se pudo guardar el perfil.'));
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
+
+  if (!authenticated) return <section className="space-y-7 pt-2"><div className="grid size-16 place-items-center rounded-2xl border border-lime-300/30 bg-lime-300/10 text-lime-300"><UserRound size={28} /></div><div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-lime-300">Tu espacio</p><h1 className="mt-2 text-4xl font-black leading-[.95] tracking-[-0.06em] text-zinc-100">Conecta tu<br /><span className="text-lime-300">billetera.</span></h1><p className="mt-4 max-w-[320px] text-sm leading-relaxed text-zinc-500">Guarda tokens, publica calls y consulta tu perfil de Solana.</p></div><div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-5"><div className="flex items-center gap-3"><div className="grid size-11 place-items-center rounded-xl bg-zinc-800 text-zinc-500"><WalletCards size={20} /></div><div><p className="text-sm font-bold text-zinc-200">Perfil desconectado</p><p className="mt-1 text-xs text-zinc-600">Los datos personales no se muestran</p></div></div><button onClick={() => void login()} disabled={!ready} className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-lime-300 py-3 text-sm font-bold text-zinc-950 disabled:opacity-50" data-testid="button-profile-connect"><LogIn size={16} /> Conectar con Privy</button></div></section>;
+
+  const initials = (twitter?.username || email || 'C').slice(0, 2).toUpperCase();
+  return <section className="space-y-7 pt-2">
+    <div className="flex items-start justify-between"><div><div className="grid size-16 place-items-center overflow-hidden rounded-2xl bg-lime-300 text-xl font-black text-zinc-950">{profile?.avatar_url ? <img src={profile.avatar_url} alt="Foto de perfil" className="size-full object-cover" /> : initials}</div><p className="mt-4 text-[10px] font-bold uppercase tracking-[0.18em] text-lime-300">Perfil conectado</p><h1 className="mt-2 text-3xl font-black tracking-[-0.05em] text-zinc-100">{profile?.username || twitter?.name || twitter?.username || email || 'Explorador'}</h1><p className="mt-1 text-sm text-zinc-500">{twitter?.username ? `@${twitter.username}` : email}</p></div><button onClick={() => notify('La sesión y los métodos de acceso se administran en Privy')} className="grid size-10 place-items-center rounded-xl border border-zinc-800 text-zinc-400 hover:border-zinc-600 hover:text-zinc-100" data-testid="button-profile-settings" aria-label="Preferencias"><Settings2 size={17} /></button></div>
+    <div className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4"><div className="mb-4"><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-lime-300">Tu identidad on-chain</p><h2 className="mt-1 text-lg font-bold text-zinc-100">Perfil permanente</h2><p className="mt-1 text-xs leading-relaxed text-zinc-500">Tu perfil se guarda asociado a tu wallet Solana.</p></div>
+      {isLoadingProfile ? <div className="flex items-center gap-2 py-6 text-sm text-zinc-400" role="status" data-testid="profile-loading"><LoaderCircle size={17} className="animate-spin text-lime-400" /> Cargando perfil...</div> : !wallet ? <p className="rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-xs leading-relaxed text-amber-200" role="status" data-testid="profile-wallet-missing">No encontramos una wallet Solana vinculada a esta sesión.</p> : isEditing ? <form onSubmit={saveProfile} className="space-y-4" data-testid="form-edit-profile">
+        <div className="flex flex-col items-center pb-1"><button type="button" onClick={() => avatarFileInputRef.current?.click()} disabled={isUploadingAvatar} aria-label="Subir o cambiar foto de perfil" className="group relative grid size-24 place-items-center overflow-hidden rounded-full border-2 border-lime-400/50 bg-zinc-800 text-lime-300 shadow-[0_0_32px_rgba(163,230,53,0.12)] transition hover:border-lime-300 hover:brightness-110 disabled:cursor-wait" data-testid="button-upload-profile-avatar">{avatarUrl.trim() && !avatarLoadFailed ? <img src={avatarUrl.trim()} alt="Vista previa circular de la foto de perfil" className="size-full object-cover" onError={() => setAvatarLoadFailed(true)} data-testid="img-profile-preview" /> : <UserRound size={34} />}<span className="absolute bottom-0 right-0 grid size-7 place-items-center rounded-full border-2 border-zinc-900 bg-lime-400 text-zinc-950 shadow-lg transition group-hover:scale-110"><ImagePlus size={13} strokeWidth={2.5} /></span></button><input ref={avatarFileInputRef} type="file" accept="image/*" onChange={uploadAvatar} className="sr-only" data-testid="input-profile-avatar-file" />{isUploadingAvatar ? <p className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-lime-300" role="status" data-testid="avatar-uploading"><LoaderCircle size={13} className="animate-spin" /> Subiendo imagen...</p> : <p className="mt-2 text-[10px] text-zinc-600">Toca la foto para cambiarla</p>}</div>
+        <label className="block"><span className="mb-2 block text-xs font-semibold text-zinc-300">Nombre de usuario</span><input value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Tu username" maxLength={32} className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-3 text-sm text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-lime-400" data-testid="input-profile-username" /></label>
+        <label className="block"><span className="mb-2 block text-xs font-semibold text-zinc-300">Biografía</span><textarea value={bio} onChange={(event) => setBio(event.target.value)} placeholder="Cuéntale a la comunidad quién eres..." rows={4} maxLength={240} className="w-full resize-none rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-3 text-sm leading-relaxed text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-lime-400" data-testid="input-profile-bio" /><span className="mt-1 block text-right text-[10px] text-zinc-600">{bio.length}/240</span></label>
+        {loadError && <p className="rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-xs leading-relaxed text-amber-200" role="status" data-testid="profile-load-error">No se pudo cargar el perfil existente: {loadError}</p>}{avatarUploadError && <p className="rounded-xl border border-red-400/20 bg-red-400/5 p-3 text-xs leading-relaxed text-red-200" role="alert" data-testid="avatar-upload-error">No se pudo subir la foto: {avatarUploadError}</p>}{saveError && <p className="rounded-xl border border-red-400/20 bg-red-400/5 p-3 text-xs leading-relaxed text-red-200" role="alert" data-testid="profile-save-error">No se pudo guardar: {saveError}</p>}
+        <button type="submit" disabled={isSavingProfile || isUploadingAvatar} className="flex w-full items-center justify-center gap-2 rounded-xl bg-lime-400 py-3.5 text-sm font-bold text-zinc-950 transition hover:bg-lime-300 disabled:cursor-not-allowed disabled:opacity-60" data-testid="button-save-profile">{isSavingProfile ? <><LoaderCircle size={16} className="animate-spin" /> Guardando...</> : <><Save size={16} /> Guardar Perfil</>}</button>
+        {profile && <button type="button" onClick={() => { setAvatarUrl(profile.avatar_url ?? ''); setUsername(profile.username ?? ''); setBio(profile.bio ?? ''); setSaveError(null); setIsEditing(false); }} className="w-full rounded-xl border border-zinc-800 py-3 text-xs font-semibold text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-200" data-testid="button-cancel-profile-edit">Cancelar</button>}
+      </form> : profile ? <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-4" data-testid="profile-saved-view"><div className="flex items-center gap-3"><div className="grid size-12 place-items-center overflow-hidden rounded-full bg-zinc-800 text-lime-300">{profile.avatar_url ? <img src={profile.avatar_url} alt="" className="size-full object-cover" /> : <UserRound size={19} />}</div><p className="text-sm font-bold text-zinc-100">{profile.username || 'Sin username'}</p></div><p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-zinc-400">{profile.bio || 'Aún no agregaste una biografía.'}</p><button onClick={() => setIsEditing(true)} className="mt-4 w-full rounded-xl border border-zinc-700 py-3 text-xs font-bold text-zinc-200 transition hover:border-lime-400 hover:text-lime-300" data-testid="button-edit-profile">Editar Perfil</button></div> : null}
+    </div>
+    <div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-4"><div className="flex items-center justify-between"><div className="flex items-center gap-2 text-xs font-semibold text-zinc-400"><CircleDollarSign size={15} className="text-lime-300" /> Saldo de SOL</div><div className="flex items-center gap-2"><span className="rounded-full bg-lime-300/10 px-2 py-1 text-[10px] font-bold text-lime-300">Mainnet</span><button onClick={() => void balance.refetch()} disabled={!wallet || balance.isFetching} className="grid size-7 place-items-center rounded-lg text-zinc-500 hover:bg-zinc-800 hover:text-lime-300 disabled:opacity-50" aria-label="Actualizar saldo" data-testid="button-refresh-balance"><TrendingUp size={14} /></button></div></div>{balance.isLoading ? <p className="mt-5 flex items-center gap-2 font-mono text-2xl text-zinc-400" data-testid="text-balance"><LoaderCircle size={17} className="animate-spin text-lime-300" /> Consultando</p> : balance.error ? <div className="mt-4"><p className="font-mono text-xl text-red-200" data-testid="text-balance-error">Saldo no disponible</p><p className="mt-2 text-[10px] leading-relaxed text-red-200/70">{readableError(balance.error, 'Error de RPC')}</p><button onClick={() => void balance.refetch()} className="mt-3 text-xs font-semibold text-lime-300">Reintentar</button></div> : balance.data ? <><p className="mt-5 font-mono text-3xl text-zinc-100" data-testid="text-balance">{balance.data.sol.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 9 })} <span className="text-lg text-zinc-500">SOL</span></p><p className="mt-1 text-[10px] text-zinc-600">Wallet embebida de Privy · {shortAddress(balance.data.address, 5, 4)}</p></> : <p className="mt-4 text-xs text-zinc-600">No se encontró una wallet Solana embebida.</p>}</div>
+    <div className="space-y-2"><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-zinc-600">Identidad</p>{email && <div className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900/70 px-3 py-3"><span className="text-xs text-zinc-500">Email</span><span className="max-w-[210px] truncate text-xs text-zinc-200" data-testid="text-profile-email">{email}</span></div>}{twitter && <div className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900/70 px-3 py-3"><span className="text-xs text-zinc-500">Twitter</span><span className="text-xs text-zinc-200" data-testid="text-profile-twitter">@{twitter.username || twitter.name || twitter.subject}</span></div>}{wallet && <div className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900/70 px-3 py-3"><span className="text-xs text-zinc-500">Wallet Solana</span><span className="font-mono text-xs text-lime-300" data-testid="text-profile-wallet">{shortWallet}</span></div>}</div>
+    <div className="grid grid-cols-2 gap-2"><StatPill icon={Heart} value={savedTokens.data ? String(savedTokens.data.length) : '—'} label="Guardados" /><StatPill icon={MessageCircle} value={userCalls.data ? String(userCalls.data.filter((call) => call.authorId === userId).length) : '—'} label="Calls publicadas" /></div>
+    <p className="text-[10px] leading-relaxed text-zinc-700">Calls, borradores y perfil están ligados a tu sesión de Privy y se verifican en el servidor.</p>
+  </section>;
+}
+
+function AppShell() {
+  const [tab, setTab] = useState<Tab>('explorar');
+  const [notice, setNotice] = useState<string | null>(null);
+  const { getAccessToken, user, authenticated } = usePrivy();
+  const userId = authenticated ? user?.id ?? null : null;
+  const notify = (message: string) => {
+    setNotice(message);
+    window.setTimeout(() => setNotice((current) => current === message ? null : current), 2600);
+  };
+
+  setAuthTokenGetter(getAccessToken);
+  useEffect(() => () => setAuthTokenGetter(null), [getAccessToken]);
+
+  let page;
+  if (tab === 'lanzar') page = <Launch notify={notify} userId={userId} authenticated={authenticated} />;
+  else if (tab === 'calls') page = <Calls notify={notify} userId={userId} authenticated={authenticated} />;
+  else if (tab === 'live') page = <Live notify={notify} userId={userId} authenticated={authenticated} />;
+  else if (tab === 'perfil') page = <Profile notify={notify} userId={userId} />;
+  else page = <Explore setTab={setTab} notify={notify} userId={userId} authenticated={authenticated} />;
+
+  return <div className="min-h-[100dvh] bg-[#0d0d0f]"><Header setTab={setTab} notify={notify} /><main className="scrollbar-hide mx-auto w-full max-w-[480px] px-4 pb-28 pt-[92px]">{page}</main><BottomNav tab={tab} setTab={setTab} />{notice && <div className="fixed bottom-24 left-1/2 z-50 flex max-w-[90vw] -translate-x-1/2 items-center gap-2 rounded-full border border-lime-300/20 bg-zinc-900 px-4 py-2.5 text-xs font-semibold text-zinc-100 shadow-xl" role="status" data-testid="status-notification"><Check size={14} className="shrink-0 text-lime-300" />{notice}</div>}</div>;
+}
+
+function Router() {
+  return <Switch><Route path="/" component={AppShell} /><Route component={NotFound} /></Switch>;
+}
+
+export default function App() {
+  return <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}><Router /></WouterRouter>;
+}
