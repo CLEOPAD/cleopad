@@ -1,0 +1,82 @@
+// Logos de tokens desde fuentes gratuitas y sin clave, con caché persistente (tabla token_logos) + Cache API + memoria.
+// Orden: DexScreener (info.imageUrl) → Jupiter (icon) → GeckoTerminal (image_url) → lista de tokens de Solana (GitHub).
+import type { Env } from './env';
+import { Supabase } from './supabase';
+import { cached } from './cache';
+import { tokenInfos } from './jupiter';
+
+const DEX = 'https://api.dexscreener.com';
+const GECKO = 'https://api.geckoterminal.com/api/v2';
+const TOKENLIST = 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet';
+const OK_TTL_MS = 14 * 24 * 3600_000; // un logo hallado se revalida cada 14 días
+const MISS_TTL_MS = 6 * 3600_000;     // sin logo: se reintenta cada 6 h
+export type LogoResult = { url: string | null; source: string | null };
+
+/** Solo https, sin credenciales, sin hosts internos ni IPs: la URL se entrega al navegador por redirección. */
+export function safeLogoUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length > 600) return null;
+  let u: URL;
+  try { u = new URL(raw.trim()); } catch { return null; }
+  if (u.protocol !== 'https:' || u.username || u.password) return null;
+  const h = u.hostname.toLowerCase();
+  if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal') || /^[\d.]+$/.test(h) || h.includes(':')) return null;
+  // El CDN de DexScreener sirve 800×800 por defecto: se pide a 128 px (≈20× menos datos en el móvil).
+  if (h === 'cdn.dexscreener.com' && u.searchParams.has('width')) { u.searchParams.set('width', '128'); u.searchParams.set('height', '128'); u.searchParams.set('quality', '80'); }
+  return u.toString();
+}
+
+async function getJson<T>(url: string): Promise<T | null> {
+  try {
+    const r = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(7_000) });
+    return r.ok ? ((await r.json()) as T) : null;
+  } catch { return null; }
+}
+
+async function fromDex(env: Env, mint: string): Promise<string | null> {
+  const rows = await getJson<{ baseToken?: { address?: string }; info?: { imageUrl?: string } }[]>(`${env.DEXSCREENER_API_URL ?? DEX}/tokens/v1/solana/${mint}`);
+  if (!Array.isArray(rows)) return null;
+  return safeLogoUrl(rows.find((p) => p.baseToken?.address === mint && p.info?.imageUrl)?.info?.imageUrl);
+}
+async function fromJupiter(env: Env, mint: string): Promise<string | null> {
+  try { return safeLogoUrl((await tokenInfos(env, [mint])).get(mint)?.icon); } catch { return null; }
+}
+async function fromGecko(env: Env, mint: string): Promise<string | null> {
+  const body = await getJson<{ data?: { attributes?: { image_url?: string } } }>(`${(env.GECKOTERMINAL_API_URL ?? GECKO).replace(/\/$/, '')}/networks/solana/tokens/${mint}`);
+  const img = body?.data?.attributes?.image_url;
+  return img && !/missing/i.test(img) ? safeLogoUrl(img) : null;
+}
+async function fromTokenList(env: Env, mint: string): Promise<string | null> {
+  const url = `${env.TOKENLIST_BASE_URL ?? TOKENLIST}/${mint}/logo.png`;
+  try {
+    const r = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(6_000) });
+    return r.ok ? url : null; // URL construida por nosotros desde una base de confianza (no viene de datos externos)
+  } catch { return null; }
+}
+
+export async function resolveLogo(env: Env, mint: string): Promise<LogoResult> {
+  const db = env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY ? new Supabase(env) : null;
+  return cached(`logo:${mint}`, 600, async () => {
+    // 1) Caché persistente
+    if (db) {
+      try {
+        const [row] = await db.rest<{ url: string | null; source: string | null; checked_at: string }[]>(`token_logos?select=url,source,checked_at&mint=eq.${encodeURIComponent(mint)}&limit=1`);
+        if (row) {
+          const age = Date.now() - new Date(row.checked_at).getTime();
+          if ((row.url && age < OK_TTL_MS) || (!row.url && age < MISS_TTL_MS)) return { url: row.url, source: row.source };
+        }
+      } catch { /* sin tabla (migración 006) o sin Supabase: se sigue sin caché persistente */ }
+    }
+    // 2) Fuentes, en orden
+    const sources: [string, (e: Env, m: string) => Promise<string | null>][] = [['dexscreener', fromDex], ['jupiter', fromJupiter], ['geckoterminal', fromGecko], ['token-list', fromTokenList]];
+    let result: LogoResult = { url: null, source: null };
+    for (const [name, fn] of sources) {
+      const url = await fn(env, mint);
+      if (url) { result = { url, source: name }; break; }
+    }
+    if (db) {
+      try { await db.rest('token_logos?on_conflict=mint', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: { mint, url: result.url, source: result.source, checked_at: new Date().toISOString() } }); }
+      catch { /* no crítico */ }
+    }
+    return result;
+  });
+}

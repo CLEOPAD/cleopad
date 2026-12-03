@@ -75,9 +75,15 @@ await ok('notification pushed_at column', `update notifications set pushed_at = 
 await ok('fee payment with hot_lamports split', `insert into fee_payments(signature,user_id,wallet,kind,ref,lamports,treasury,hot_lamports,applied) values ('${'g'.repeat(88)}','b','w','verification','account',100000000,'t',25000000,true)`);
 await fails('negative hot_lamports', `insert into fee_payments(signature,user_id,wallet,kind,ref,lamports,treasury,hot_lamports) values ('${'h'.repeat(88)}','b','w','boost','1',1,'t',-1)`);
 { const e5 = await db.query(`select fee_lamports from referral_earnings where referrer_id='a'`); const okv = Number(e5.rows[0]?.fee_lamports) === 108000000; console.log(okv ? 'PASS' : 'FAIL', 'referral_earnings (005) suma también las comisiones de verificación/lanzamiento aplicadas', e5.rows[0]?.fee_lamports); if (!okv) process.exitCode = 1; }
-const rls = await db.query(`select relname, relrowsecurity from pg_class where relname in ('staff_roles','push_subscriptions','verified_tokens','fee_payments','verification_requests','trades','follows','price_alerts','notifications','referral_codes','referrals','referral_payouts','cron_runs') order by 1`);
+// --- 006 ---
+await ok('token logo', `insert into token_logos(mint,url,source) values ('${mint}','https://img.jup.ag/a.png','jupiter')`);
+await ok('token logo sin imagen (null)', `insert into token_logos(mint,url) values ('${'A'.repeat(43)}',null)`);
+await fails('token logo http', `insert into token_logos(mint,url) values ('${'B'.repeat(43)}','http://x.com/a.png')`);
+await fails('token logo mint duplicado', `insert into token_logos(mint,url) values ('${mint}',null)`);
+await fails('token logo mint corto', `insert into token_logos(mint,url) values ('abc',null)`);
+const rls = await db.query(`select relname, relrowsecurity from pg_class where relname in ('token_logos','staff_roles','push_subscriptions','verified_tokens','fee_payments','verification_requests','trades','follows','price_alerts','notifications','referral_codes','referrals','referral_payouts','cron_runs') order by 1`);
 console.log(rls.rows.map((r) => `${r.relname}: rls=${r.relrowsecurity}`).join(' | '));
 if (rls.rows.some((r) => !r.relrowsecurity)) process.exitCode = 1;
-const pol = await db.query(`select count(*)::int n from pg_policies where tablename in ('staff_roles','push_subscriptions','verified_tokens','fee_payments','verification_requests','trades','follows','price_alerts','notifications','referral_codes','referrals','referral_payouts','cron_runs')`);
+const pol = await db.query(`select count(*)::int n from pg_policies where tablename in ('token_logos','staff_roles','push_subscriptions','verified_tokens','fee_payments','verification_requests','trades','follows','price_alerts','notifications','referral_codes','referrals','referral_payouts','cron_runs')`);
 console.log('policies on new tables:', pol.rows[0].n); if (pol.rows[0].n) process.exitCode = 1;
 console.log(process.exitCode ? 'MIGRATION VALIDATION FAILED' : 'MIGRATION VALIDATION OK');

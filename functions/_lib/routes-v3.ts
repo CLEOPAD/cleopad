@@ -5,6 +5,7 @@ import { Supabase } from './supabase';
 import { cached } from './cache';
 import { json, readJson, str } from './http';
 import { PUSH_HOSTS } from './webpush';
+import { resolveLogo } from './logos';
 
 const enc = encodeURIComponent;
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -44,6 +45,21 @@ export async function routeV3(request: Request, env: Env, segments: string[]): P
     if (!B58.test(b) || !B58.test(pair)) throw new HttpError(400, 'Token o par no válido.');
     if (!FRAMES[tf]) throw new HttpError(400, 'Marco de tiempo no válido (5m, 1h, 1d).');
     return json({ mint: b, pair, tf, candles: await candles(env, pair, tf) }, 200, { 'cache-control': 'public, max-age=20' });
+  }
+
+  // ---- Logo de un token: redirige a la imagen (DexScreener → Jupiter → GeckoTerminal → lista de Solana); 404 si no hay ----
+  if (a === 'logo' && b && method === 'GET') {
+    if (!B58.test(b)) throw new HttpError(400, 'Token no válido.');
+    const { url } = await resolveLogo(env, b);
+    if (!url) return new Response(null, { status: 404, headers: { 'cache-control': 'public, max-age=900' } });
+    return new Response(null, { status: 302, headers: { location: url, 'cache-control': 'public, max-age=86400, stale-while-revalidate=604800', 'referrer-policy': 'no-referrer' } });
+  }
+  if (a === 'logos' && !b && method === 'GET') {
+    const mints = [...new Set((new URL(request.url).searchParams.get('mints') ?? '').split(',').map((m) => m.trim()).filter(Boolean))];
+    if (mints.length === 0 || mints.length > 30 || !mints.every((m) => B58.test(m))) throw new HttpError(400, 'Envía de 1 a 30 mints válidos.');
+    const out: Record<string, string | null> = {};
+    await Promise.all(mints.map(async (m) => { out[m] = (await resolveLogo(env, m)).url; }));
+    return json(out, 200, { 'cache-control': 'public, max-age=600' });
   }
 
   // ---- Web Push ----

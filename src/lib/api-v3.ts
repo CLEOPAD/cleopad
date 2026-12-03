@@ -1,6 +1,6 @@
 // Cliente de la API v3: gráfico de velas, perfil compartido (avatar) y equipo (moderadores).
 import { useQuery } from '@tanstack/react-query';
-import { request, fetchProfile, type StaffMember, type UserProfile } from '@/lib/api';
+import { request, fetchProfile, type MarketToken, type StaffMember, type UserProfile } from '@/lib/api';
 
 export type Candle = { t: number; o: number; h: number; l: number; c: number; v: number };
 export type Frame = '5m' | '1h' | '1d';
@@ -21,3 +21,7 @@ export const useMyProfile = (userKey: string | null, enabled: boolean) =>
 export const adminAddStaff = (query: string, note?: string) => request<{ userId: string; role: 'moderator' }>('/admin/staff', { method: 'POST', body: JSON.stringify({ query, note }) }, 'required');
 export const adminRemoveStaff = (userId: string) => request<{ userId: string }>(`/admin/staff/${encodeURIComponent(userId)}`, { method: 'DELETE' }, 'required');
 export type { StaffMember };
+
+/** Varios tokens a la vez (guardados / favoritos). */
+export const useTokenBatch = (mints: string[]) =>
+  useQuery({ queryKey: ['tokens-batch', [...mints].sort().join(',')], queryFn: () => request<MarketToken[]>(`/tokens/batch?mints=${mints.join(',')}`), enabled: mints.length > 0 && mints.length <= 30, staleTime: 30_000, refetchInterval: 60_000 });

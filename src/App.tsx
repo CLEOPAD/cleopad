@@ -74,9 +74,10 @@ import { PayDialog, type PayRequest } from '@/components/pay-dialog';
 import { TokenSheet } from '@/components/token-sheet';
 import { AdminPanel } from '@/components/admin-panel';
 import { Avatar, AvatarPicker, Logo } from '@/components/brand';
+import { CoinRow, TokenLogo } from '@/components/coin';
 import { Onboarding } from '@/components/onboarding';
 import { InstallBanner, PermissionsCard } from '@/components/permissions';
-import { getMyProfileKey, useMyProfile } from '@/lib/api-v3';
+import { getMyProfileKey, useMyProfile, useTokenBatch } from '@/lib/api-v3';
 import { feedback } from '@/lib/feedback';
 import { copyText } from '@/lib/push';
 import { PortfolioPage } from '@/components/portfolio';
@@ -213,7 +214,7 @@ function TokenCard({ token, saved, busy, onSave, notify }: {
   return <article className={`animate-fade-up rounded-2xl border bg-zinc-900/70 p-4 transition hover:border-zinc-700 ${verified ? 'border-sky-300/30' : 'border-zinc-800'}`} data-testid={`card-token-${token.address}`}>
     <div className="flex items-start justify-between gap-3">
       <div className="flex min-w-0 items-center gap-3">
-        {token.imageUrl ? <img src={token.imageUrl} alt="" className="size-11 shrink-0 rounded-xl object-cover" loading="lazy" /> : <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-lime-300/15 text-lg font-black text-lime-300">{token.symbol.slice(0, 1).toUpperCase()}</div>}
+        <TokenLogo mint={token.address} symbol={token.symbol} src={token.imageUrl} size={46} />
         <div className="min-w-0"><div className="flex items-center gap-1.5"><h3 className="max-w-[130px] truncate font-mono text-sm font-medium text-zinc-100">${token.symbol}</h3>{verified && <VerifiedBadge size={15} />}<span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-zinc-500">Solana</span></div><p className="mt-0.5 truncate text-xs text-zinc-500">{token.name}</p></div>
       </div>
       <button onClick={onSave} disabled={busy} className={`grid size-8 shrink-0 place-items-center rounded-lg transition disabled:opacity-50 ${saved ? 'bg-lime-300 text-zinc-950' : 'text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200'}`} data-testid={`button-save-token-${token.address}`} aria-label={saved ? 'Quitar de guardados' : 'Guardar token'}><Heart size={15} fill={saved ? 'currentColor' : 'none'} /></button>
@@ -281,6 +282,29 @@ function TokenFeed({ tokens, isLoading, isFetching, error, refetch, notify, user
   </div>;
 }
 
+/** Lista "top monedas" estilo ranking: logo redondo (con check azul si está verificada), símbolo + MC, precio y % de cambio. */
+function TopCoins({ tokens, loading }: { tokens: MarketToken[]; loading: boolean }) {
+  const { openToken } = useApp();
+  const top = useMemo(() => [...tokens].filter((t) => (t.marketCap ?? 0) > 0).sort((a, b) => (b.marketCap ?? 0) - (a.marketCap ?? 0)).slice(0, 6), [tokens]);
+  if (!loading && top.length === 0) return null;
+  return <section data-testid="top-coins"><div className="mb-2 flex items-end justify-between"><div><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-lime-300">Top monedas</p><h2 className="mt-1 text-xl font-bold tracking-tight text-zinc-100">Por capitalización</h2></div><span className="text-[10px] text-zinc-600">MC · 24h</span></div>
+    <div className="divide-y divide-zinc-800/60 rounded-2xl border border-zinc-800 bg-zinc-900/50 p-1">
+      {loading ? [1, 2, 3, 4].map((i) => <div key={i} className="flex items-center gap-3 px-3 py-2.5"><div className="size-[42px] animate-pulse rounded-full bg-zinc-800" /><div className="flex-1 space-y-1.5"><div className="h-3 w-16 animate-pulse rounded bg-zinc-800" /><div className="h-2.5 w-24 animate-pulse rounded bg-zinc-800" /></div></div>)
+        : top.map((t, i) => <CoinRow key={t.address} token={t} rank={i + 1} onOpen={openToken} />)}
+    </div></section>;
+}
+
+/** Guardados (watchlist) con logo y precio en vivo. */
+function Watchlist({ authenticated, userId }: { authenticated: boolean; userId: string | null }) {
+  const { openToken } = useApp();
+  const saved = useGetSavedTokens({ query: { enabled: authenticated, staleTime: 20_000, queryKey: [...getGetSavedTokensQueryKey(), userId ?? 'guest'] } });
+  const mints = (saved.data ?? []).map((s) => s.tokenAddress).slice(0, 30);
+  const batch = useTokenBatch(authenticated ? mints : []);
+  if (!authenticated || !batch.data?.length) return null;
+  return <section data-testid="watchlist"><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-fuchsia-300">Tu watchlist</p><h2 className="mb-2 mt-1 text-xl font-bold tracking-tight text-zinc-100">Guardados</h2>
+    <div className="divide-y divide-zinc-800/60 rounded-2xl border border-zinc-800 bg-zinc-900/50 p-1">{batch.data.map((t) => <CoinRow key={t.address} token={t} onOpen={openToken} />)}</div></section>;
+}
+
 function Explore({ setTab, notify, userId, authenticated }: { setTab: (tab: Tab) => void; notify: (message: string) => void; userId: string | null; authenticated: boolean }) {
   const market = useGetExploreTokens({ query: { refetchInterval: 20_000, staleTime: 10_000 } });
   const { verifiedTokens } = useApp();
@@ -301,6 +325,8 @@ function Explore({ setTab, notify, userId, authenticated }: { setTab: (tab: Tab)
     <InstallBanner />
     <section className="pt-2"><div className="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-lime-300"><span className="size-1.5 animate-pulse-dot rounded-full bg-lime-300" /> Terminal social</div><h1 className="max-w-[340px] text-[38px] font-black leading-[.95] tracking-[-0.065em] text-zinc-100">Descubre antes<br /><span className="neon-text">que el mercado.</span></h1><p className="mt-4 max-w-[310px] text-sm leading-relaxed text-zinc-500">Pares nuevos de Solana, datos claros y una comunidad que se mueve rápido.</p></section>
     <TokenSearch />
+    <TopCoins tokens={data} loading={market.isLoading} />
+    <Watchlist authenticated={authenticated} userId={userId} />
     <div className="grid grid-cols-2 gap-2"><StatPill icon={Search} value={market.isLoading ? '…' : String(data.length)} label="Pares activos" /><StatPill icon={TrendingUp} value={market.isLoading ? '…' : formatUsd(totalVolume)} label="Volumen 24h" /></div>
     <section><div className="mb-3"><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-lime-300">Radar de hoy</p><h2 className="mt-1 text-xl font-bold tracking-tight text-zinc-100">Tokens nuevos y en movimiento</h2></div><div className="scrollbar-hide -mx-4 mb-3 flex gap-1.5 overflow-x-auto px-4" role="tablist" aria-label="Filtros del radar">{chips.map((c) => <button key={c.id} role="tab" aria-selected={filter === c.id} onClick={() => { feedback.tap(); setFilter(c.id); }} className={`shrink-0 rounded-full border px-3.5 py-2 text-xs font-bold transition ${filter === c.id ? 'border-lime-300 bg-lime-300 text-zinc-950' : 'border-zinc-800 bg-zinc-900/70 text-zinc-400'}`} data-testid={`chip-${c.id}`}>{c.label}</button>)}</div><TokenFeed tokens={filtered} isLoading={market.isLoading} isFetching={market.isFetching} error={market.error} refetch={() => void market.refetch()} notify={notify} userId={userId} authenticated={authenticated} title="Radar" /></section>
     <section className="relative overflow-hidden rounded-2xl border border-lime-300/25 bg-lime-300 p-5 text-zinc-950"><div className="absolute -right-8 -top-8 size-36 rounded-full border-[18px] border-zinc-950/10" /><div className="relative"><div className="mb-5 flex items-center justify-between"><div className="grid size-9 place-items-center rounded-xl bg-zinc-950 text-lime-300"><Rocket size={18} /></div><span className="rounded-full bg-zinc-950/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider">Borrador primero</span></div><h2 className="max-w-[280px] text-2xl font-black leading-tight tracking-[-0.04em]">Prepara tu proyecto.</h2><p className="mt-2 max-w-[270px] text-sm leading-relaxed text-zinc-800">Guarda una ficha de lanzamiento. No crea un token ni gasta fondos.</p><button onClick={() => setTab('lanzar')} className="mt-5 flex items-center gap-2 rounded-xl bg-zinc-950 px-4 py-3 text-xs font-bold text-lime-300 transition hover:bg-zinc-800" data-testid="button-cta-launch">Guardar borrador <ArrowUpRight size={15} /></button></div></section>
@@ -419,7 +445,7 @@ function Calls({ notify, userId, authenticated }: { notify: (message: string) =>
       <div className="flex items-start gap-3"><div className="grid size-9 shrink-0 place-items-center rounded-full border border-zinc-700 bg-zinc-800 text-zinc-400"><UserRound size={16} /></div><div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="max-w-[150px] truncate text-sm font-bold text-zinc-100">{call.authorHandle}</p>{adminIds.has(call.authorId) ? <FounderBadge compact /> : verifiedUsers.has(call.authorId) && <VerifiedBadge size={15} />}{call.boosted && <span className="inline-flex items-center gap-1 rounded-full bg-lime-300/15 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wider text-lime-300" data-testid={`badge-boosted-${call.id}`}><Pin size={9} /> Destacada</span>}<FollowButton userId={call.authorId} /><span className="size-1 rounded-full bg-zinc-700" /><p className="text-[10px] text-zinc-600">{new Date(call.createdAt).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}</p></div>
         <p className="mt-3 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-zinc-300">{call.text}</p>
-        {call.tag && <span className="mt-3 inline-flex rounded-md bg-lime-300/10 px-2 py-1 font-mono text-[11px] font-medium text-lime-300">{call.tag}</span>}
+        {call.tag && <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-lime-300/10 py-1 pl-1 pr-2.5 font-mono text-[11px] font-medium text-lime-300">{call.tokenAddress && <TokenLogo mint={call.tokenAddress} symbol={call.tokenSymbol ?? call.tag.replace('$', '')} size={18} />}{!call.tokenAddress && <span className="w-1.5" />}{call.tag}</span>}
         {call.tokenAddress && <button onClick={() => openToken({ address: call.tokenAddress as string, pairAddress: '', name: call.tokenSymbol ?? 'Token', symbol: call.tokenSymbol ?? (call.tag ?? '').replace('$', '') ?? '?', priceUsd: 0, change24h: 0, volume24h: 0, liquidityUsd: 0, marketCap: null, imageUrl: null })} className="ml-2 mt-3 inline-flex items-center gap-1 rounded-md bg-lime-300 px-2 py-1 text-[10px] font-black text-zinc-950" data-testid={`button-trade-call-${call.id}`}><Zap size={11} /> Operar</button>}
         {call.priceAtCall ? <p className="mt-2 text-[10px] text-zinc-600">Precio al publicar: <span className="font-mono text-zinc-400">{formatPrice(call.priceAtCall)}</span></p> : null}
         {call.tokenAddress && <p className="mt-2 font-mono text-[10px] text-zinc-600">{shortAddress(call.tokenAddress, 7, 5)}</p>}

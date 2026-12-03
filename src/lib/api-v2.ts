@@ -55,3 +55,6 @@ export function toRaw(value: string, decimals: number): string | null {
   const raw = BigInt((m[1] || '0') + (m[2] ?? '').padEnd(decimals, '0').slice(0, decimals));
   return raw > 0n ? raw.toString() : null;
 }
+
+export type TradeRowView = { id: number; signature: string; mint: string; side: 'buy' | 'sell'; tokenAmount: number; solAmount: number; feeLamports: number; createdAt: string };
+export const useMyTrades = (enabled: boolean, userKey: string | null) => useQuery({ queryKey: ['trades', userKey], queryFn: () => request<TradeRowView[]>('/trades', {}, 'required'), enabled, staleTime: 30_000 });

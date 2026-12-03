@@ -14,7 +14,8 @@
     "test:migrations": "node test/validate-migrations.mjs",
     "test:unit": "node test/unit.mjs",
     "test:live": "node test/live-split.mjs",
-    "brand": "node scripts/gen-brand.mjs && node scripts/gen-avatars.mjs"
+    "brand": "node scripts/gen-brand.mjs && node scripts/gen-avatars.mjs",
+    "test:logos": "node test/live-logos.mjs"
   },
   "dependencies": {
     "@privy-io/react-auth": "^3.46.0",

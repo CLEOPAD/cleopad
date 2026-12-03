@@ -10,6 +10,7 @@ import type { MarketToken } from '@/lib/api';
 import { useSwapper, type SwapPhase } from '@/lib/trade';
 import { feedback } from '@/lib/feedback';
 import { useApp } from '@/lib/app-context';
+import { TokenLogo } from '@/components/coin';
 
 const SLIPPAGE_KEY = 'cleopad:slippageBps';
 const readSlippage = () => { const v = Number(localStorage.getItem(SLIPPAGE_KEY)); return Number.isInteger(v) && v >= 10 && v <= 5000 ? v : 100; };
@@ -178,7 +179,7 @@ export function AlertForm({ token }: { token: MarketToken }) {
   };
   return (
     <section className="mt-4 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4" data-testid="alert-form">
-      <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-cyan-300"><BellPlus size={13} /> Alerta de precio</p>
+      <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-cyan-300"><TokenLogo mint={token.address} symbol={token.symbol} src={token.imageUrl} size={20} /> Alerta de precio · ${token.symbol}</p>
       <div className="mt-2 flex gap-2">
         <select value={direction} onChange={(e) => setDirection(e.target.value as 'above' | 'below')} className="rounded-lg border border-zinc-800 bg-zinc-950 px-2 text-xs text-zinc-200 outline-none" aria-label="Dirección"><option value="above">Sube a</option><option value="below">Baja a</option></select>
         <input inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value.replace(/[^0-9.,]/g, ''))} placeholder={`$ (ahora ${fmtUsd(token.priceUsd)})`} className="min-w-0 flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 outline-none focus:border-cyan-300" data-testid="input-alert-target" />

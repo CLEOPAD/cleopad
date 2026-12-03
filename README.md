@@ -34,7 +34,7 @@ npm run pages:dev                # http://127.0.0.1:8788  (frontend + /api)
 
 ## Puesta en línea (resumen)
 
-1. **Supabase**: SQL Editor → pegar y ejecutar, en orden, `001_cleopad.sql` … `005_roles_push_split.sql` (todas idempotentes).
+1. **Supabase**: SQL Editor → pegar y ejecutar, en orden, `001_cleopad.sql` … `006_token_logos.sql` (todas idempotentes; la 006 es solo caché de logos).
 2. **Cloudflare Pages**: conectar el repo (build `npm run build`, salida `dist`) o `npm run pages:deploy`.
    Variables: `SUPABASE_URL`; secreto `SUPABASE_SERVICE_ROLE_KEY`. Opcional: `SOLANA_RPC_URL` (Helius gratis), `SITE_URL` (URL pública para la imagen OG; en build).
 3. **Privy dashboard** (app `cmx6xq67b00bv0ijs1oct4w30`): añadir el dominio `https://<proyecto>.pages.dev` (y el propio si lo hay) en *Allowed origins*. Opcional: activar identity tokens y guardar `PRIVY_APP_SECRET` en Cloudflare (para el admin automático por email/tesorería).
@@ -157,6 +157,14 @@ que sume ≥ la comisión (`fee_payments.hot_lamports` guarda la parte de la wal
 * **Permisos** (Perfil → Permisos y ajustes): notificaciones, instalar la app, portapapeles/compartir (tarjeta PnL, enlace de referido, direcciones) y sonido/vibración (preferencias locales).
 * **Roles**: *admin* (dueño: `ADMIN_EMAILS`/tesorería/ids) con permisos `verify`, `review`, `finance`, `roles`; *moderador* (lo concede el admin en Panel → Equipo, tabla `staff_roles`) con `verify` y `review`: verifica tokens/cuentas y resuelve solicitudes, **sin** finanzas ni roles. Todo se decide en el servidor.
 * **Gráfico y radar**: velas 5m/1h/1d en el detalle del token (GeckoTerminal, gratis y sin clave, caché 30 s), filtros del radar (Nuevos/Subiendo/Volumen/Verificados), edad del par, cambio 1h y presión compradora, refresco cada 20 s.
+
+## Logos de tokens
+
+Cada token se muestra con su logo redondo (`src/components/coin.tsx`): símbolo + market cap debajo, precio y % de cambio en color a la derecha, y una **insignia azul de verificado** abajo a la derecha si el token está verificado. Se usa en Explorar (top monedas, watchlist, radar), En Vivo, detalle del token, Cartera (posiciones y operaciones recientes), búsqueda, notificaciones/alertas, calls, cola de verificación y lista de verificados del admin.
+
+* **Resolución gratis y sin clave** (`GET /api/logo/:mint` → 302 a la imagen): DexScreener `info.imageUrl` → Jupiter `icon` → GeckoTerminal `image_url` → lista de tokens de Solana (GitHub). Solo se aceptan URLs `https` públicas; las del CDN de DexScreener se piden a 128 px (en vez de 800). También `GET /api/logos?mints=a,b` (lote) y `GET /api/tokens/batch?mints=…` (datos para la watchlist).
+* **Caché**: tabla `token_logos` en Supabase (migración 006; logo hallado 14 días, sin logo 6 h) + Cache API de Cloudflare + memoria; el navegador cachea 1 día (`Cache-Control`) y el service worker guarda los logos. Sin Supabase o sin la tabla sigue funcionando con las otras cachés.
+* **Cliente**: usa el logo que ya trae el dato, si falla `/api/logo/:mint`, y si falla un círculo de color con iniciales (estable por token). Los fallos se recuerdan 6 h en el dispositivo. `npm run test:logos` comprueba las fuentes reales.
 
 ## Pruebas
 

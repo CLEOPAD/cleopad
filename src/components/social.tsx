@@ -12,6 +12,7 @@ import {
 import { useApp } from '@/lib/app-context';
 import { Skeleton } from '@/components/trade-panel';
 import { FounderBadge, VerifiedBadge } from '@/components/verified';
+import { TokenLogo } from '@/components/coin';
 
 /** Seguir / dejar de seguir a un trader o caller. */
 export function FollowButton({ userId: target, compact = false }: { userId: string; compact?: boolean }) {
@@ -95,7 +96,7 @@ export function NotificationsBell() {
             <div className="mb-4 flex items-center justify-between"><h2 className="text-lg font-black text-zinc-100">Notificaciones</h2><button onClick={() => setOpen(false)} className="grid size-8 place-items-center rounded-full text-zinc-500 hover:bg-zinc-800" aria-label="Cerrar"><X size={17} /></button></div>
             {q.isLoading ? <div className="space-y-2">{[1, 2, 3].map((i) => <Skeleton key={i} className="h-14 w-full" />)}</div>
               : !q.data?.items.length ? <p className="py-8 text-center text-sm text-zinc-500">Sin notificaciones. Crea alertas de precio o sigue a traders para recibir avisos.</p>
-              : <ul className="space-y-2">{q.data.items.map((n) => <li key={n.id} className={`flex gap-3 rounded-xl border p-3 ${n.read ? 'border-zinc-800 bg-zinc-900/40' : 'border-fuchsia-400/30 bg-fuchsia-400/5'}`}><span className="mt-0.5">{icon[n.kind]}</span><div className="min-w-0 flex-1"><p className="text-xs font-bold text-zinc-100">{n.title}</p>{n.body && <p className="mt-0.5 line-clamp-2 text-[11px] text-zinc-400">{n.body}</p>}<p className="mt-1 text-[9px] text-zinc-600">{new Date(n.createdAt).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}</p></div></li>)}</ul>}
+              : <ul className="space-y-2">{q.data.items.map((n) => <li key={n.id} className={`flex gap-3 rounded-xl border p-3 ${n.read ? 'border-zinc-800 bg-zinc-900/40' : 'border-fuchsia-400/30 bg-fuchsia-400/5'}`}>{n.mint ? <TokenLogo mint={n.mint} symbol={n.title.match(/\$([A-Za-z0-9]+)/)?.[1] ?? '?'} size={30} /> : <span className="mt-0.5">{icon[n.kind]}</span>}<div className="min-w-0 flex-1"><p className="text-xs font-bold text-zinc-100">{n.title}</p>{n.body && <p className="mt-0.5 line-clamp-2 text-[11px] text-zinc-400">{n.body}</p>}<p className="mt-1 text-[9px] text-zinc-600">{new Date(n.createdAt).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}</p></div></li>)}</ul>}
           </div>
         </div>,
         document.body,
@@ -168,7 +169,7 @@ export function TokenSearch() {
           {res.isLoading ? [1, 2, 3].map((i) => <div key={i} className="flex items-center gap-3 p-2"><Skeleton className="size-9 rounded-xl" /><div className="flex-1 space-y-1.5"><Skeleton className="h-3 w-24" /><Skeleton className="h-2.5 w-32" /></div></div>)
             : !res.data?.length ? <p className="p-3 text-center text-xs text-zinc-500">{res.error ? res.error.message : 'Sin resultados.'}</p>
             : res.data.map((t) => <button key={t.address} onClick={() => { openToken(t); setQ(''); }} className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-zinc-900">
-              {t.imageUrl ? <img src={t.imageUrl} alt="" className="size-9 rounded-xl object-cover" /> : <div className="grid size-9 place-items-center rounded-xl bg-cyan-300/15 font-black text-cyan-300">{t.symbol.slice(0, 1)}</div>}
+              <TokenLogo mint={t.address} symbol={t.symbol} src={t.imageUrl} size={38} />
               <div className="min-w-0 flex-1"><p className="truncate font-mono text-sm text-zinc-100">${t.symbol} <span className="font-sans text-xs text-zinc-500">{t.name}</span></p><p className="text-[10px] text-zinc-600">Liq. {fmtUsd(t.liquidityUsd)} · MC {t.marketCap ? fmtUsd(t.marketCap) : '—'}</p></div>
               <div className="text-right"><p className="font-mono text-xs text-zinc-200">{fmtUsd(t.priceUsd)}</p><p className={`font-mono text-[10px] ${t.change24h >= 0 ? 'text-lime-300' : 'text-red-300'}`}>{fmtPct(t.change24h)}</p></div>
             </button>)}

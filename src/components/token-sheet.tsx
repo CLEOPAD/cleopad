@@ -5,6 +5,7 @@ import { feeLabel, useApp } from '@/lib/app-context';
 import { VerifiedBadge } from '@/components/verified';
 import { AlertForm, SafetyCard, TradePanel } from '@/components/trade-panel';
 import { PriceChart } from '@/components/chart';
+import { TokenLogo } from '@/components/coin';
 import { copyText, shareLink } from '@/lib/push';
 import { useTokenDetail } from '@/lib/api-v2';
 import { useQueryClient } from '@tanstack/react-query';
@@ -58,7 +59,7 @@ export function TokenSheet({ token: tokenIn, onClose }: { token: MarketToken | n
       <div className="max-h-[88dvh] w-full max-w-[480px] animate-fade-up overflow-y-auto rounded-t-3xl border border-b-0 border-zinc-700 bg-zinc-950 p-5 pb-8">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
-            {token.imageUrl ? <img src={token.imageUrl} alt="" className="size-14 shrink-0 rounded-2xl object-cover" /> : <div className="grid size-14 shrink-0 place-items-center rounded-2xl bg-lime-300/15 text-2xl font-black text-lime-300">{token.symbol.slice(0, 1)}</div>}
+            <TokenLogo mint={token.address} symbol={token.symbol} src={token.imageUrl} size={56} verified={verified} />
             <div className="min-w-0"><div className="flex items-center gap-1.5"><h2 className="truncate font-mono text-lg font-bold text-zinc-100">${token.symbol}</h2>{verified && <VerifiedBadge size={18} />}</div><p className="truncate text-xs text-zinc-500">{token.name}</p></div>
           </div>
           <button onClick={onClose} className="grid size-8 place-items-center rounded-full text-zinc-500 hover:bg-zinc-800" aria-label="Cerrar"><X size={17} /></button>

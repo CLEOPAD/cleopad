@@ -3,9 +3,11 @@ import { usePrivy } from '@privy-io/react-auth';
 import { ClipboardCopy, Download, LogIn, Share2, TrendingDown, TrendingUp, Wallet, X } from 'lucide-react';
 import { shareImage } from '@/lib/push';
 import { feedback } from '@/lib/feedback';
-import { fmtPct, fmtSol, fmtUsd, usePortfolio, useReferrals, type Holding, type Portfolio } from '@/lib/api-v2';
+import { fmtPct, fmtSol, fmtUsd, useMyTrades, usePortfolio, useReferrals, type Holding, type Portfolio } from '@/lib/api-v2';
 import { useApp } from '@/lib/app-context';
 import { Skeleton } from '@/components/trade-panel';
+import { TokenLogo } from '@/components/coin';
+import { useTokenBatch } from '@/lib/api-v3';
 import type { MarketToken } from '@/lib/api';
 
 const toMarket = (h: Holding): MarketToken => ({ address: h.mint, pairAddress: '', name: h.name, symbol: h.symbol, priceUsd: h.priceUsd, change24h: 0, volume24h: 0, liquidityUsd: 0, marketCap: null, imageUrl: h.icon });
@@ -28,10 +30,29 @@ export function PortfolioPage() {
           {p.holdings.length === 0 ? <p className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-5 text-center text-sm text-zinc-500" data-testid="portfolio-empty">Aún no tienes tokens. Compra desde el detalle de cualquier token.</p> :
             p.holdings.map((h) => <HoldingRow key={h.mint} h={h} solUsd={p.solPriceUsd} onOpen={() => openToken(toMarket(h))} onShare={() => setCard({ title: `$${h.symbol}`, pnlSol: h.pnlSol ?? 0, pnlPct: h.pnlPct, pnlUsd: (h.pnlSol ?? 0) * p.solPriceUsd })} />)}
         </div>
+        <RecentTrades userKey={user?.id ?? null} holdings={p.holdings} />
       </>}
       {card && <PnlCardDialog {...card} onClose={() => setCard(null)} />}
     </section>
   );
+}
+
+/** Últimas operaciones hechas en CLEOPAD, con el logo de cada token. */
+function RecentTrades({ userKey, holdings }: { userKey: string | null; holdings: Holding[] }) {
+  const { openToken } = useApp();
+  const trades = useMyTrades(true, userKey);
+  const rows = (trades.data ?? []).slice(0, 8);
+  const unknown = [...new Set(rows.map((t) => t.mint).filter((m) => !holdings.some((h) => h.mint === m)))];
+  const batch = useTokenBatch(unknown);
+  if (rows.length === 0) return null;
+  const info = (mint: string) => { const h = holdings.find((x) => x.mint === mint); if (h) return { symbol: h.symbol, icon: h.icon, token: toMarket(h) }; const b = batch.data?.find((x) => x.address === mint); return { symbol: b?.symbol ?? mint.slice(0, 4), icon: b?.imageUrl ?? null, token: b ?? null }; };
+  return <div className="space-y-2.5" data-testid="recent-trades"><h2 className="text-sm font-bold text-zinc-100">Operaciones recientes</h2>
+    <div className="divide-y divide-zinc-800/60 rounded-2xl border border-zinc-800 bg-zinc-900/50 p-1">{rows.map((t) => { const i = info(t.mint); const buy = t.side === 'buy'; return (
+      <button key={t.id} onClick={() => i.token && openToken(i.token)} className="flex w-full items-center gap-3 px-3 py-2.5 text-left" data-testid={`trade-${t.id}`}>
+        <TokenLogo mint={t.mint} symbol={i.symbol} src={i.icon} size={36} />
+        <div className="min-w-0 flex-1"><p className="truncate font-mono text-sm font-bold text-zinc-100">${i.symbol}</p><p className="text-[10px] text-zinc-500">{new Date(t.createdAt).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}</p></div>
+        <div className="text-right"><p className={`text-[11px] font-black uppercase ${buy ? 'text-lime-300' : 'text-red-300'}`}>{buy ? 'Compra' : 'Venta'}</p><p className="font-mono text-[11px] text-zinc-400">{fmtSol(t.solAmount, 3)}</p></div>
+      </button>); })}</div></div>;
 }
 
 function Hero() {
@@ -63,7 +84,7 @@ function HoldingRow({ h, solUsd, onOpen, onShare }: { h: Holding; solUsd: number
   return (
     <article className="flex items-center gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-3.5" data-testid={`holding-${h.mint}`}>
       <button onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-        {h.icon ? <img src={h.icon} alt="" className="size-10 rounded-xl object-cover" /> : <div className="grid size-10 place-items-center rounded-xl bg-cyan-300/15 font-black text-cyan-300">{h.symbol.slice(0, 1)}</div>}
+        <TokenLogo mint={h.mint} symbol={h.symbol} src={h.icon} size={42} />
         <div className="min-w-0"><p className="truncate font-mono text-sm font-semibold text-zinc-100">${h.symbol}</p><p className="truncate text-[11px] text-zinc-500">{h.amount.toLocaleString('es-ES', { maximumFractionDigits: 2 })} · {fmtUsd(h.valueUsd)}</p></div>
       </button>
       <div className="text-right">

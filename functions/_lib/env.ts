@@ -69,6 +69,7 @@ export interface Env {
   VAPID_SUBJECT?: string;
   /** Solo pruebas locales: base alternativa de GeckoTerminal (gráficos). */
   GECKOTERMINAL_API_URL?: string;
+  TOKENLIST_BASE_URL?: string;
   /** Solo pruebas locales: base alternativa de DexScreener. */
   DEXSCREENER_API_URL?: string;
 }

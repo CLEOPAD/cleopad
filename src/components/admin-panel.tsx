@@ -12,6 +12,7 @@ import {
 } from '@/lib/api';
 import { useApp } from '@/lib/app-context';
 import { VerifiedBadge } from '@/components/verified';
+import { TokenLogo } from '@/components/coin';
 
 type Tab = 'solicitudes' | 'verificados' | 'pagos' | 'equipo';
 const short = (v: string, a = 6, b = 5) => (v.length > a + b + 2 ? `${v.slice(0, a)}…${v.slice(-b)}` : v);
@@ -91,7 +92,7 @@ export function AdminPanel() {
                 <span className={`rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${r.kind === 'token' ? 'bg-lime-300/15 text-lime-300' : 'bg-sky-300/15 text-sky-200'}`}>{r.kind === 'token' ? 'Token' : 'Cuenta'}</span>
                 <span className="text-[10px] text-zinc-600">{when(r.createdAt)}</span>
               </div>
-              <p className="mt-2 break-all font-mono text-[11px] text-zinc-200">{r.kind === 'token' && r.mint ? r.mint : short(r.userId, 14, 8)}</p>
+              <div className="mt-2 flex items-center gap-2.5">{r.kind === 'token' && r.mint && <TokenLogo mint={r.mint} symbol={r.mint.slice(0, 2)} size={34} verified={false} />}<p className="min-w-0 break-all font-mono text-[11px] text-zinc-200">{r.kind === 'token' && r.mint ? r.mint : short(r.userId, 14, 8)}</p></div>
               <p className="mt-1 text-[10px] text-zinc-600">Solicitante: {short(r.userId, 14, 8)}{r.wallet ? ` · ${short(r.wallet)}` : ''}</p>
               {r.note && <p className="mt-2 rounded-lg bg-zinc-900 p-2 text-xs leading-relaxed text-zinc-400">{r.note}</p>}
               <div className="mt-3 grid grid-cols-2 gap-2">
@@ -120,7 +121,7 @@ export function AdminPanel() {
             </div>
           </form>
           <p className="pt-1 text-[10px] font-bold uppercase tracking-[0.16em] text-zinc-600">Tokens verificados ({data.verifiedTokens.length})</p>
-          {data.verifiedTokens.map((t) => <div key={t.mint} className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2.5"><span className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-zinc-300"><VerifiedBadge size={13} />{short(t.mint, 8, 6)}</span><button onClick={() => void run(`rm${t.mint}`, () => adminSetTokenVerified(t.mint, false), 'Verificación quitada')} className="text-[10px] font-bold text-red-300">Quitar</button></div>)}
+          {data.verifiedTokens.map((t) => <div key={t.mint} className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2.5"><span className="flex min-w-0 items-center gap-2 font-mono text-[11px] text-zinc-300"><TokenLogo mint={t.mint} symbol={t.mint.slice(0, 2)} size={28} verified />{short(t.mint, 8, 6)}</span><button onClick={() => void run(`rm${t.mint}`, () => adminSetTokenVerified(t.mint, false), 'Verificación quitada')} className="text-[10px] font-bold text-red-300">Quitar</button></div>)}
           <p className="pt-1 text-[10px] font-bold uppercase tracking-[0.16em] text-zinc-600">Cuentas verificadas ({data.verifiedUsers.length})</p>
           {data.verifiedUsers.map((u) => <div key={u.userId} className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2.5"><span className="flex min-w-0 items-center gap-1.5 text-xs text-zinc-300"><VerifiedBadge size={13} /><span className="truncate">{u.username || short(u.userId, 12, 6)}</span></span><button onClick={() => void run(`rmu${u.userId}`, () => adminSetUserVerified(u.userId, false), 'Verificación quitada')} className="text-[10px] font-bold text-red-300">Quitar</button></div>)}
         </>)}

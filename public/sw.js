@@ -1,8 +1,9 @@
 /* CLEOPAD service worker: shell offline, caché de assets y Web Push. Nunca cachea /api salvo lecturas públicas de mercado (con respaldo offline). */
-const VERSION = 'cleopad-v3';
+const VERSION = 'cleopad-v4';
 const SHELL = 'shell-' + VERSION;
 const ASSETS = 'assets-' + VERSION;
 const DATA = 'data-' + VERSION;
+const LOGOS = 'logos-' + VERSION;
 const PRECACHE = ['/', '/offline.html', '/logo.svg', '/icon-192.png', '/manifest.webmanifest'];
 const DATA_PATHS = ['/api/market/explore', '/api/market/live', '/api/fees', '/api/verified/tokens', '/api/verified/users', '/api/swap/config'];
 
@@ -22,6 +23,17 @@ self.addEventListener('fetch', (event) => {
   if (req.mode === 'navigate') {
     // Red primero; sin conexión, el shell guardado (la app carga y muestra los datos guardados) o la página sin conexión.
     event.respondWith(fetch(req).then((res) => { const copy = res.clone(); caches.open(SHELL).then((c) => c.put('/', copy)); return res; }).catch(async () => (await caches.match('/')) || (await caches.match('/offline.html'))));
+    return;
+  }
+  if (url.pathname.startsWith('/api/logo/')) {
+    // Logos de tokens: caché primero (la respuesta es una redirección a la imagen); solo se guardan las que cargaron bien.
+    event.respondWith(caches.open(LOGOS).then(async (cache) => {
+      const hit = await cache.match(req);
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res.ok || res.type === 'opaque') { cache.put(req, res.clone()); const keys = await cache.keys(); if (keys.length > 400) await cache.delete(keys[0]); }
+      return res;
+    }));
     return;
   }
   if (url.pathname.startsWith('/api/')) {

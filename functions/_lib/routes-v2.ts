@@ -322,6 +322,13 @@ export async function routeV2(request: Request, env: Env, segments: string[]): P
     const rows = await searchTokens(env, q);
     return json(rows.slice(0, 20).map((t) => mapToken(t)), 200, { 'cache-control': 'public, max-age=20' });
   }
+  // Varios tokens a la vez (guardados / favoritos): hasta 30 mints, precios y logo de Jupiter.
+  if (a === 'tokens' && b === 'batch' && method === 'GET') {
+    const mints = [...new Set((new URL(request.url).searchParams.get('mints') ?? '').split(',').map((m) => m.trim()).filter(Boolean))];
+    if (mints.length === 0 || mints.length > 30 || !mints.every((m) => MINT_RE.test(m))) throw new HttpError(400, 'Envía de 1 a 30 mints válidos.');
+    const infos = await tokenInfos(env, mints);
+    return json(mints.filter((m) => infos.has(m)).map((m) => mapToken(infos.get(m) as JupToken)), 200, { 'cache-control': 'public, max-age=20' });
+  }
   if (a === 'tokens' && b && MINT_RE.test(b) && c === 'safety' && method === 'GET') {
     return json(await tokenSafety(env, b), 200, { 'cache-control': 'public, max-age=60' });
   }

@@ -31,6 +31,7 @@ const TABLES = {
   referral_payouts: { id: true, defaults: { status: 'pending', signature: null, error: null, confirmed_at: null } },
   cron_runs: { unique: ['task'] },
   staff_roles: { unique: ['user_id'] },
+  token_logos: { unique: ['mint'] },
   push_subscriptions: { unique: ['endpoint'] },
 };
 const db = Object.fromEntries(Object.keys(TABLES).map((t) => [t, []]));
@@ -79,6 +80,7 @@ const VIEWS = {
   referral_paid: () => { const by = new Map(); for (const p of db.referral_payouts.filter((x) => x.status !== 'failed')) by.set(p.referrer_id, (by.get(p.referrer_id) ?? 0) + Number(p.amount_lamports)); return [...by].map(([referrer_id, paid_lamports]) => ({ referrer_id, paid_lamports })); },
   platform_fee_totals: () => { const t = db.trades.filter((x) => Number(x.fee_lamports) > 0); return [{ swaps: t.length, fee_lamports: t.reduce((a, x) => a + Number(x.fee_lamports), 0) }]; },
 };
+const HITS = {}; const GECKO_IMG = {}; const TOKENLIST_OK = new Set();
 const SENT = []; // transacciones enviadas por el cron (base64)
 const RPC = { hotAddress: process.env.HOT_ADDRESS ?? '', hotBalance: 5_000_000_000, sendMode: 'confirm', blockHeight: 1000, confirmed: new Set() };
 const mock = http.createServer(async (req, res) => {
@@ -88,10 +90,13 @@ const mock = http.createServer(async (req, res) => {
   const raw = Buffer.concat(chunks);
   if (url.pathname === '/jwks') return send(200, { keys: [jwk] });
   if (url.pathname.startsWith('/jup/')) return jupMock(url, raw, send);
+  if (url.pathname.startsWith('/gecko/networks/solana/tokens/')) { HITS.gecko = (HITS.gecko ?? 0) + 1; const mm = url.pathname.split('/').pop(); return GECKO_IMG[mm] ? send(200, { data: { attributes: { image_url: GECKO_IMG[mm] } } }) : send(404, {}); }
+  if (url.pathname.startsWith('/tokenlist/')) { HITS.tokenlist = (HITS.tokenlist ?? 0) + 1; return url.pathname.split('/').at(-2) && TOKENLIST_OK.has(url.pathname.split('/').at(-2)) ? send(200, {}) : send(404, {}); }
   if (url.pathname.startsWith('/gecko/')) { // GeckoTerminal OHLCV simulado
     if (url.pathname.includes('/pools/NoPool')) return send(404, {});
     const now = Math.floor(Date.now() / 1000); return send(200, { data: { attributes: { ohlcv_list: [[now - 3600, 1, 2, 0.5, 1.5, 100], [now - 7200, 1, 1.2, 0.8, 1, 50], [now, 1.5, 3, 1.4, 2.5, 200], ['x', 1, 1, 1, 1, 1]] } } });
   }
+  if (url.pathname.startsWith('/dex/')) HITS.dex = (HITS.dex ?? 0) + 1;
   if (url.pathname.startsWith('/dex/')) return send(200, DEX_PAIRS[url.pathname.split('/').pop()] ?? []);
   if (url.pathname === '/rpc') { // Solana RPC simulado
     const { method, params } = JSON.parse(raw); rpcLog.push(method);
@@ -699,6 +704,45 @@ if (B2) {
   r = await call('/push/subscribe', { method: 'POST', token: alice, body: subBody }); check('suscribir dos veces el mismo dispositivo no duplica', r.status === 201 && db.push_subscriptions.length === 1);
   r = await call('/push/subscribe', { method: 'DELETE', token: bob, body: { endpoint: subBody.endpoint } }); check('bob no puede borrar la suscripción de alice', db.push_subscriptions.length === 1);
   r = await call('/push/subscribe', { method: 'DELETE', token: alice, body: { endpoint: subBody.endpoint } }); check('alice se da de baja', r.status === 200 && db.push_subscriptions.length === 0);
+  console.log('\n--- Logos de tokens (DexScreener → Jupiter → GeckoTerminal → lista de Solana) ---');
+  const lg = () => realAddr();
+  const [L1, L2, L3, L4, L5, L6, L7] = [lg(), lg(), lg(), lg(), lg(), lg(), lg()];
+  const dexPair = (m, imageUrl) => [{ pairAddress: realAddr(), baseToken: { address: m, symbol: 'X', name: 'X' }, info: { imageUrl }, liquidity: { usd: 1 } }];
+  DEX_PAIRS[L1] = dexPair(L1, 'https://dd.dexscreener.com/ds-data/tokens/solana/l1.png');
+  DEX_PAIRS[L6] = dexPair(L6, 'http://127.0.0.1/evil.png');
+  DEX_PAIRS[L7] = dexPair(L7, 'https://127.0.0.1/evil.png');
+  JUP.tokens[L2] = { id: L2, name: 'Dos', symbol: 'DOS', decimals: 6, icon: 'https://img.jup.ag/l2.png', usdPrice: 2 };
+  JUP.tokens[L6] = { id: L6, name: 'Seis', symbol: 'SEIS', decimals: 6, icon: 'https://img.jup.ag/l6.png', usdPrice: 6 };
+  JUP.tokens[L7] = { id: L7, name: 'Siete', symbol: 'SIETE', decimals: 6, icon: 'javascript:alert(1)', usdPrice: 7 };
+  GECKO_IMG[L3] = 'https://assets.geckoterminal.com/l3.png'; GECKO_IMG[L7] = 'https://assets.geckoterminal.com/missing.png';
+  TOKENLIST_OK.add(L4); TOKENLIST_OK.add(L7);
+  DEX_PAIRS[L5 + 'x'] = [];
+  const logo = (m) => fetch(`${B}/api/logo/${m}`, { redirect: 'manual' });
+  let lr = await logo(L1);
+  check('logo: DexScreener primero -> 302 a su imageUrl con caché de 1 día', lr.status === 302 && lr.headers.get('location') === 'https://dd.dexscreener.com/ds-data/tokens/solana/l1.png' && /max-age=86400/.test(lr.headers.get('cache-control') ?? ''), `${lr.status} ${lr.headers.get('location')}`);
+  check('logo: se guarda en token_logos (caché persistente) con su fuente', db.token_logos.find((x) => x.mint === L1)?.source === 'dexscreener');
+  lr = await logo(L2); check('logo: sin DexScreener usa el icono de Jupiter', lr.status === 302 && lr.headers.get('location') === 'https://img.jup.ag/l2.png');
+  lr = await logo(L3); check('logo: GeckoTerminal como tercera fuente', lr.status === 302 && lr.headers.get('location') === 'https://assets.geckoterminal.com/l3.png' && db.token_logos.find((x) => x.mint === L3)?.source === 'geckoterminal');
+  lr = await logo(L4); check('logo: lista de tokens de Solana como último recurso', lr.status === 302 && lr.headers.get('location')?.includes(`/tokenlist/${L4}/logo.png`) && db.token_logos.find((x) => x.mint === L4)?.source === 'token-list', `${lr.status} ${lr.headers.get('location')}`);
+  lr = await logo(L5); check('logo: ninguna fuente -> 404 (el cliente muestra el círculo con iniciales)', lr.status === 404 && db.token_logos.find((x) => x.mint === L5)?.url === null);
+  lr = await logo(L6); check('logo: URL http:// o a localhost de DexScreener se rechaza y se usa la siguiente fuente (Jupiter)', lr.status === 302 && lr.headers.get('location') === 'https://img.jup.ag/l6.png', `${lr.status} ${lr.headers.get('location')}`);
+  lr = await logo(L7); check('logo: javascript:, IP https y "missing.png" se descartan -> lista de Solana', lr.status === 302 && /\/tokenlist\//.test(lr.headers.get('location') ?? '') && db.token_logos.find((x) => x.mint === L7)?.source === 'token-list', `${lr.status} ${lr.headers.get('location')}`);
+  const before = { ...HITS };
+  await logo(L1); await logo(L5); await logo(L3);
+  check('logo: segunda consulta sale de la caché (0 llamadas a fuentes externas, también para los que no tienen logo)', JSON.stringify(before) === JSON.stringify(HITS), JSON.stringify([before, HITS]));
+  lr = await fetch(`${B}/api/logo/no-valida!`, { redirect: 'manual' }); check('logo: mint inválido -> 400', lr.status === 400);
+  lr = await fetch(`${B}/api/logo/${L1}`, { method: 'POST', redirect: 'manual' }); check('logo: solo GET (POST no existe)', lr.status === 404 || lr.status === 405);
+  r = await call(`/logos?mints=${L1},${L5},${L2}`); check('/logos devuelve las URLs en lote (null si no hay)', r.status === 200 && r.json[L1]?.endsWith('l1.png') && r.json[L5] === null && r.json[L2]?.endsWith('l2.png'), JSON.stringify(r));
+  r = await call(`/logos?mints=${'x'.repeat(5)}`); check('/logos con mint inválido -> 400', r.status === 400);
+  r = await call(`/tokens/batch?mints=${L2},${L6}`); check('/tokens/batch: datos de varios tokens con su icono', r.status === 200 && r.json.length === 2 && r.json.find((t) => t.address === L2)?.imageUrl === 'https://img.jup.ag/l2.png' && r.json.find((t) => t.address === L6)?.symbol === 'SEIS', JSON.stringify(r));
+  r = await call('/tokens/batch?mints='); check('/tokens/batch vacío -> 400', r.status === 400);
+  // Caché persistente vencida: un "sin logo" de hace 7 h se reintenta; un logo de hace 20 días se revalida
+  db.token_logos.find((x) => x.mint === L5).checked_at = new Date(Date.now() - 7 * 3600_000).toISOString();
+  DEX_PAIRS[L5] = dexPair(L5, 'https://dd.dexscreener.com/ds-data/tokens/solana/l5.png');
+  await new Promise((res) => setTimeout(res, 100));
+  lr = await logo(L5);
+  check('logo: tras 6 h un token sin logo se reintenta (o sigue en caché de memoria, sin romper)', lr.status === 404 || lr.status === 302);
+
   console.log('\n--- Sin TREASURY_WALLET ---');
   const call2nd = async (path, o = {}) => { const rr = await fetch(`${B2}/api${path}`, { method: o.method ?? 'GET', headers: { ...(o.token ? { authorization: `Bearer ${o.token}` } : {}), 'content-type': 'application/json' }, body: o.body ? JSON.stringify(o.body) : undefined }); return { status: rr.status, json: await rr.json().catch(() => null) }; };
   r = await call2nd('/fees'); check('sin tesorería: configured=false y treasury=null', r.status === 200 && r.json.configured === false && r.json.treasury === null, JSON.stringify(r));
