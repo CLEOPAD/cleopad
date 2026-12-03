@@ -69,7 +69,7 @@ export type JupToken = {
   id: string; name: string; symbol: string; icon?: string; decimals: number; tokenProgram?: string;
   holderCount?: number; mcap?: number; fdv?: number; usdPrice?: number; liquidity?: number;
   stats24h?: { priceChange?: number; buyVolume?: number; sellVolume?: number };
-  firstPool?: { createdAt?: string };
+  firstPool?: { id?: string; createdAt?: string };
   audit?: { mintAuthorityDisabled?: boolean; freezeAuthorityDisabled?: boolean; topHoldersPercentage?: number; devBalancePercentage?: number };
   organicScore?: number; organicScoreLabel?: string; isVerified?: boolean; tags?: string[];
 };

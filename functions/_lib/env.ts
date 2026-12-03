@@ -67,8 +67,12 @@ export interface Env {
   VAPID_PRIVATE_KEY?: string;
   /** Contacto VAPID, p. ej. mailto:tu@correo.com */
   VAPID_SUBJECT?: string;
-  /** Solo pruebas locales: base alternativa de GeckoTerminal (gráficos). */
+  /** Solo pruebas locales: base alternativa de GeckoTerminal (gráficos / API on-chain de CoinGecko). */
   GECKOTERMINAL_API_URL?: string;
+  /** Base de la API pública de CoinGecko (precios, logos y respaldo de velas). Por defecto https://api.coingecko.com/api/v3 */
+  COINGECKO_API_URL?: string;
+  /** Opcional: clave demo o pro de CoinGecko (cabecera x-cg-demo-api-key o x-cg-pro-api-key). */
+  COINGECKO_API_KEY?: string;
   TOKENLIST_BASE_URL?: string;
   // ---- Lanzamientos reales: Meteora Dynamic Bonding Curve (DBC) ----
   /** Dirección de la config DBC de CLEOPAD (la crea UNA vez el fundador desde Admin → Lanzamientos; también se guarda en Supabase). */

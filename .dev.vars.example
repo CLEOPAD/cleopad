@@ -32,3 +32,8 @@ TREASURY_WALLET=BCxX3UFEFhyjSgsWAsw5uBmsKEmPQWFxvxs9bpJqmc6p
 # PAYOUT_MAX_SOL_PER_RUN=0.25
 # PAYOUT_MAX_SOL_PER_DAY=1
 # PAYOUT_RESERVE_SOL=0.01
+
+# --- CoinGecko (público, sin clave por defecto) ---
+# GECKOTERMINAL_API_URL=https://api.geckoterminal.com/api/v2
+# COINGECKO_API_URL=https://api.coingecko.com/api/v3
+# COINGECKO_API_KEY=

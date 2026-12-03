@@ -1,11 +1,12 @@
 import { UA_HEADERS } from './market';
 // Logos de tokens desde fuentes gratuitas y sin clave, con caché persistente (tabla token_logos) + Cache API + memoria.
-// Orden: DexScreener (info.imageUrl) → Jupiter (icon) → GeckoTerminal (image_url) → lista de tokens de Solana (GitHub).
+// Orden: CoinGecko (majors) → DexScreener → Jupiter → GeckoTerminal → lista de tokens de Solana (GitHub).
 import type { Env } from './env';
 import { Supabase } from './supabase';
 import { cached } from './cache';
 import { tokenInfos } from './jupiter';
 import { launchedMintRows } from './dbc';
+import { isMajor, majorLogoUrl } from './majors';
 
 const DEX = 'https://api.dexscreener.com';
 const GECKO = 'https://api.geckoterminal.com/api/v2';
@@ -34,6 +35,10 @@ async function getJson<T>(url: string): Promise<T | null> {
   } catch { return null; }
 }
 
+async function fromCoinGecko(env: Env, mint: string): Promise<string | null> {
+  if (!isMajor(mint)) return null;
+  return majorLogoUrl(env, mint);
+}
 async function fromDex(env: Env, mint: string): Promise<string | null> {
   const rows = await getJson<{ baseToken?: { address?: string }; info?: { imageUrl?: string } }[]>(`${env.DEXSCREENER_API_URL ?? DEX}/tokens/v1/solana/${mint}`);
   if (!Array.isArray(rows)) return null;
@@ -86,7 +91,7 @@ export async function resolveLogo(env: Env, mint: string): Promise<LogoResult> {
       } catch { /* sin tabla (migración 006) o sin Supabase: se sigue sin caché persistente */ }
     }
     // 2) Fuentes, en orden
-    const sources: [string, (e: Env, m: string) => Promise<string | null>][] = [['dexscreener', fromDex], ['jupiter', fromJupiter], ['geckoterminal', fromGecko], ['token-list', fromTokenList]];
+    const sources: [string, (e: Env, m: string) => Promise<string | null>][] = [['coingecko', fromCoinGecko], ['dexscreener', fromDex], ['jupiter', fromJupiter], ['geckoterminal', fromGecko], ['token-list', fromTokenList]];
     let result: LogoResult = { url: null, source: null };
     for (const [name, fn] of sources) {
       const url = await fn(env, mint);

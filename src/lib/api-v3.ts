@@ -7,8 +7,8 @@ export type Frame = '5m' | '1h' | '1d';
 export const useChart = (mint: string | null, pair: string | null, tf: Frame) =>
   useQuery({
     queryKey: ['chart', mint, pair, tf],
-    queryFn: () => request<{ candles: Candle[] }>(`/tokens/${mint}/chart?pair=${pair}&tf=${tf}`),
-    enabled: Boolean(mint && pair),
+    queryFn: () => request<{ candles: Candle[] }>(`/tokens/${mint}/chart?${pair ? `pair=${pair}&` : ''}tf=${tf}`),
+    enabled: Boolean(mint),
     staleTime: 20_000,
     refetchInterval: 30_000,
   });

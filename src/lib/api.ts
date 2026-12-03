@@ -1,6 +1,7 @@
 // Cliente tipado para las Pages Functions (/api/*). Mantiene los mismos nombres de hooks
 // que usaba la versión de Replit para que la UI no cambie.
 import { useMutation, useQuery, type UseQueryOptions } from '@tanstack/react-query';
+import { MAJOR_MINTS } from '@/lib/majors';
 
 /** Datos de la curva de una moneda lanzada en CLEOPAD (Meteora DBC). */
 export type LaunchInfo = {
@@ -305,7 +306,7 @@ export function useFees() {
 export function useVerifiedTokens() {
   return useQuery<Set<string>, Error>({
     queryKey: ['verified', 'tokens'],
-    queryFn: async () => new Set((await request<{ mints: string[] }>('/verified/tokens')).mints),
+    queryFn: async () => new Set([...MAJOR_MINTS, ...(await request<{ mints: string[] }>('/verified/tokens')).mints]),
     staleTime: 30_000,
     retry: 0,
   });

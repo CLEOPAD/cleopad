@@ -38,6 +38,7 @@ const common = {
   JUPITER_API_URL: 'http://127.0.0.1:9999/jup',
   DEXSCREENER_API_URL: 'http://127.0.0.1:9999/dex',
   GECKOTERMINAL_API_URL: 'http://127.0.0.1:9999/gecko',
+  COINGECKO_API_URL: 'http://127.0.0.1:9999/coingecko',
   TOKENLIST_BASE_URL: 'http://127.0.0.1:9999/tokenlist',
   VAPID_PUBLIC_KEY: VAPID_PUB,
   FEE_SPLIT_MODE: 'referred',

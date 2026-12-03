@@ -96,6 +96,7 @@ const mock = http.createServer(async (req, res) => {
   const raw = Buffer.concat(chunks);
   if (url.pathname === '/jwks') return send(200, { keys: [jwk] });
   if (url.pathname.startsWith('/jup/')) return jupMock(url, raw, send);
+  if (url.pathname.startsWith('/coingecko/')) return send(404, {});
   if (url.pathname.startsWith('/gecko/networks/solana/tokens/')) { HITS.gecko = (HITS.gecko ?? 0) + 1; const mm = url.pathname.split('/').pop(); return GECKO_IMG[mm] ? send(200, { data: { attributes: { image_url: GECKO_IMG[mm] } } }) : send(404, {}); }
   if (url.pathname.startsWith('/tokenlist/')) { HITS.tokenlist = (HITS.tokenlist ?? 0) + 1; return url.pathname.split('/').at(-2) && TOKENLIST_OK.has(url.pathname.split('/').at(-2)) ? send(200, {}) : send(404, {}); }
   if (url.pathname.startsWith('/gecko/')) { // GeckoTerminal OHLCV simulado
@@ -281,6 +282,7 @@ console.log('\n--- Verificar / quitar verificación (admin) ---');
 r = await call('/admin/tokens', { method: 'POST', token: adminTok, body: { mint: 'no-valido!', verified: true } }); check('mint inválido -> 400', r.status === 400);
 r = await call('/admin/tokens', { method: 'POST', token: adminTok, body: { mint: MINT, verified: true, note: 'Equipo confirmado' } }); check('admin verifica token', r.status === 200 && r.json.verified === true, JSON.stringify(r));
 r = await call('/verified/tokens'); check('lista pública de tokens verificados incluye el mint', r.status === 200 && r.json.mints.includes(MINT), JSON.stringify(r));
+check('lista de verificados incluye majors (wSOL)', r.json.mints.includes('So11111111111111111111111111111111111111112'), JSON.stringify(r.json.mints?.slice?.(0, 5)));
 r = await call('/admin/tokens', { method: 'POST', token: adminTok, body: { mint: MINT, verified: false } }); check('admin quita verificación', r.status === 200 && r.json.verified === false);
 r = await call('/verified/tokens'); check('lista pública ya no incluye el mint', !r.json.mints.includes(MINT));
 r = await call('/admin/users', { method: 'POST', token: adminTok, body: { query: 'alice', verified: true } }); check('admin verifica cuenta por username', r.status === 200 && r.json.userId === 'did:privy:alice', JSON.stringify(r));

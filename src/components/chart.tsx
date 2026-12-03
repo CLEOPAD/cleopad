@@ -1,4 +1,4 @@
-// Gráfico de velas ligero (SVG, sin librerías) con GeckoTerminal vía /api/tokens/:mint/chart. Toca/arrastra para ver OHLC.
+// Gráfico de velas ligero (SVG, sin librerías). Datos: GeckoTerminal / CoinGecko vía /api/tokens/:mint/chart. Toca/arrastra para ver OHLC.
 import { useMemo, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { useChart, type Candle, type Frame } from '@/lib/api-v3';
@@ -32,7 +32,6 @@ export function PriceChart({ mint, pair }: { mint: string; pair: string | null }
     setHover(Math.max(0, Math.min(candles.length - 1, i)));
   };
 
-  if (!pair) return null;
   return (
     <div className="mt-4 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-3" data-testid="chart">
       <div className="mb-2 flex items-center justify-between">
@@ -60,6 +59,7 @@ export function PriceChart({ mint, pair }: { mint: string; pair: string | null }
             {hover !== null && <line x1={PAD + hover * geo.step + geo.step / 2} x2={PAD + hover * geo.step + geo.step / 2} y1={0} y2={H} stroke="#a1a1aa" strokeWidth={0.5} />}
           </svg>
         )}
+      <p className="mt-2 text-right text-[9px] tracking-wide text-zinc-600">Datos por CoinGecko</p>
     </div>
   );
 }

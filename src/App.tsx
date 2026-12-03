@@ -83,7 +83,6 @@ import { Onboarding } from '@/components/onboarding';
 import { InstallBanner, PermissionsCard } from '@/components/permissions';
 import { getMyProfileKey, useMyProfile, useTokenBatch } from '@/lib/api-v3';
 import { feedback } from '@/lib/feedback';
-import { copyText } from '@/lib/push';
 import { PortfolioPage } from '@/components/portfolio';
 import { FollowButton, Leaderboard, NotificationsBell, ReferralCapture, ReferralCard, TokenSearch } from '@/components/social';
 
@@ -201,35 +200,31 @@ function Signals({ token }: { token: MarketToken }) {
   </div>;
 }
 
-function TokenCard({ token, saved, busy, onSave, notify }: {
+function TokenCard({ token, saved, busy, onSave }: {
   token: MarketToken;
   saved: boolean;
   busy: boolean;
   onSave: () => void;
-  notify: (message: string) => void;
 }) {
   const positive = token.change24h >= 0;
   const { verifiedTokens, openToken } = useApp();
   const verified = verifiedTokens.has(token.address);
-  const share = async () => {
-    notify((await copyText(token.address)) ? 'Dirección copiada' : token.address);
-  };
+  const open = () => openToken(token);
 
-  return <article className={`animate-fade-up rounded-2xl border bg-zinc-900/70 p-4 transition hover:border-zinc-700 ${verified ? 'border-sky-300/30' : 'border-zinc-800'}`} data-testid={`card-token-${token.address}`}>
+  return <article role="button" tabIndex={0} onClick={open} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }} className={`animate-fade-up cursor-pointer rounded-2xl border bg-zinc-900/70 p-4 transition hover:border-zinc-700 ${verified ? 'border-sky-300/30' : 'border-zinc-800'}`} data-testid={`card-token-${token.address}`} aria-label={`Operar $${token.symbol}`}>
     <div className="flex items-start justify-between gap-3">
       <div className="flex min-w-0 items-center gap-3">
         <TokenLogo mint={token.address} symbol={token.symbol} src={token.imageUrl} size={46} />
         <div className="min-w-0"><div className="flex items-center gap-1.5"><h3 className="max-w-[130px] truncate font-mono text-sm font-medium text-zinc-100">${token.symbol}</h3>{verified && <VerifiedBadge size={15} />}<span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-zinc-500">Solana</span></div><p className="mt-0.5 truncate text-xs text-zinc-500">{token.name}</p></div>
       </div>
-      <button onClick={onSave} disabled={busy} className={`grid size-8 shrink-0 place-items-center rounded-lg transition disabled:opacity-50 ${saved ? 'bg-lime-300 text-zinc-950' : 'text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200'}`} data-testid={`button-save-token-${token.address}`} aria-label={saved ? 'Quitar de guardados' : 'Guardar token'}><Heart size={15} fill={saved ? 'currentColor' : 'none'} /></button>
+      <button onClick={(e) => { e.stopPropagation(); onSave(); }} disabled={busy} className={`grid size-8 shrink-0 place-items-center rounded-lg transition disabled:opacity-50 ${saved ? 'bg-lime-300 text-zinc-950' : 'text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200'}`} data-testid={`button-save-token-${token.address}`} aria-label={saved ? 'Quitar de guardados' : 'Guardar token'}><Heart size={15} fill={saved ? 'currentColor' : 'none'} /></button>
     </div>
     <Signals token={token} />
     <div className="mt-4 flex items-end justify-between gap-2"><div><p className="font-mono text-xl font-medium tracking-tight text-zinc-100">{formatPrice(token.priceUsd)}</p><p className={`mt-1 text-xs font-semibold ${positive ? 'text-lime-300' : 'text-red-300'}`}>{positive ? '+' : ''}{token.change24h.toFixed(2)}% <span className="font-normal text-zinc-600">24h</span></p></div><p className="max-w-[130px] truncate text-right font-mono text-[10px] text-zinc-500">{shortAddress(token.address, 7, 5)}</p></div>
-    <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-3 border-t border-zinc-800/80 pt-3">
+    <div className="mt-4 grid grid-cols-3 gap-x-3 gap-y-3 border-t border-zinc-800/80 pt-3">
       <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Volumen 24h</p><p className="mt-1 font-mono text-xs text-zinc-200">{formatUsd(token.volume24h)}</p></div>
       <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Liquidez</p><p className="mt-1 font-mono text-xs text-zinc-200">{formatUsd(token.liquidityUsd)}</p></div>
       <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Market cap / FDV</p><p className="mt-1 font-mono text-xs text-zinc-200">{formatUsd(token.marketCap)}</p></div>
-      <div className="flex items-end justify-end gap-3"><button onClick={() => openToken(token)} className="flex items-center gap-1 text-[10px] font-semibold text-zinc-400 hover:text-zinc-100" data-testid={`button-detail-${token.address}`}>Detalle</button><button onClick={() => void share()} className="flex items-center gap-1 text-[10px] font-semibold text-zinc-500 hover:text-zinc-200" aria-label="Copiar dirección"><Send size={12} /> Copiar</button><a href={`https://dexscreener.com/solana/${encodeURIComponent(token.pairAddress)}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-[10px] font-semibold text-lime-300 hover:text-lime-200">Ver <ArrowUpRight size={12} /></a></div>
     </div>
   </article>;
 }
@@ -282,7 +277,7 @@ function TokenFeed({ tokens, isLoading, isFetching, error, refetch, notify, user
 
   return <div className="space-y-3" data-testid={`token-feed-${title.toLowerCase().replaceAll(' ', '-')}`}>
     <div className="flex items-center justify-between"><p className="text-[10px] uppercase tracking-wider text-zinc-600">{tokens.length} pares de Solana</p><button onClick={refetch} disabled={isFetching} className="flex items-center gap-1 text-xs font-semibold text-zinc-500 hover:text-lime-300 disabled:opacity-50" data-testid={`button-refresh-${title.toLowerCase()}`}>{isFetching ? <><LoaderCircle size={13} className="animate-spin" /> Actualizando</> : <>Actualizar <TrendingUp size={13} /></>}</button></div>
-    {tokens.map((token) => <TokenCard key={token.address} token={token} saved={savedAddresses.has(token.address)} busy={busyAddress === token.address} onSave={() => void toggleSaved(token)} notify={notify} />)}
+    {tokens.map((token) => <TokenCard key={token.address} token={token} saved={savedAddresses.has(token.address)} busy={busyAddress === token.address} onSave={() => void toggleSaved(token)} />)}
   </div>;
 }
 

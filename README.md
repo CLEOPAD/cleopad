@@ -185,15 +185,26 @@ que sume ≥ la comisión (`fee_payments.hot_lamports` guarda la parte de la wal
 * **Notificaciones**: campana dentro de la app (con sonido/vibración al llegar una nueva) + **Web Push (VAPID, gratis)**: el cron las envía cada 5 min (`functions/_lib/webpush.ts`, sin librerías; solo hosts push conocidos). Genera claves con `node scripts/gen-vapid.mjs`; pública → `VAPID_PUBLIC_KEY` (en `wrangler.toml`), privada → secreto `VAPID_PRIVATE_KEY` **solo en el Worker de cron** (`wrangler secret put VAPID_PRIVATE_KEY --config workers/cron/wrangler.toml`). Sin claves, todo sigue funcionando con la campana. En iPhone el push solo funciona con la app instalada en pantalla de inicio.
 * **Permisos** (Perfil → Permisos y ajustes): notificaciones, instalar la app, portapapeles/compartir (tarjeta PnL, enlace de referido, direcciones) y sonido/vibración (preferencias locales).
 * **Roles**: *admin* (dueño: `ADMIN_EMAILS`/tesorería/ids) con permisos `verify`, `review`, `finance`, `roles`; *moderador* (lo concede el admin en Panel → Equipo, tabla `staff_roles`) con `verify` y `review`: verifica tokens/cuentas y resuelve solicitudes, **sin** finanzas ni roles. Todo se decide en el servidor.
-* **Gráfico y radar**: velas 5m/1h/1d en el detalle del token (GeckoTerminal, gratis y sin clave, caché 30 s), filtros del radar (Nuevos/Subiendo/Volumen/Verificados), edad del par, cambio 1h y presión compradora, refresco cada 20 s.
+* **Gráfico y radar**: velas 5m/1h/1d en el detalle del token (CoinGecko / GeckoTerminal, gratis y sin clave, caché 30 s; si no hay datos externos se usan trades propios del launchpad), filtros del radar (Nuevos/Subiendo/Volumen/Verificados), edad del par, cambio 1h y presión compradora, refresco cada 20 s.
 
 ## Logos de tokens
 
 Cada token se muestra con su logo redondo (`src/components/coin.tsx`): símbolo + market cap debajo, precio y % de cambio en color a la derecha, y una **insignia azul de verificado** abajo a la derecha si el token está verificado. Se usa en Explorar (top monedas, watchlist, radar), En Vivo, detalle del token, Cartera (posiciones y operaciones recientes), búsqueda, notificaciones/alertas, calls, cola de verificación y lista de verificados del admin.
 
-* **Resolución gratis y sin clave** (`GET /api/logo/:mint` → 302 a la imagen): DexScreener `info.imageUrl` → Jupiter `icon` → GeckoTerminal `image_url` → lista de tokens de Solana (GitHub). Solo se aceptan URLs `https` públicas; las del CDN de DexScreener se piden a 128 px (en vez de 800). También `GET /api/logos?mints=a,b` (lote) y `GET /api/tokens/batch?mints=…` (datos para la watchlist).
+* **Resolución gratis y sin clave** (`GET /api/logo/:mint` → 302 a la imagen): CoinGecko (activos principales) → DexScreener `info.imageUrl` → Jupiter `icon` → GeckoTerminal `image_url` → lista de tokens de Solana (GitHub). Solo se aceptan URLs `https` públicas; las del CDN de DexScreener se piden a 128 px (en vez de 800). También `GET /api/logos?mints=a,b` (lote) y `GET /api/tokens/batch?mints=…` (datos para la watchlist).
 * **Caché**: tabla `token_logos` en Supabase (migración 006; logo hallado 14 días, sin logo 6 h) + Cache API de Cloudflare + memoria; el navegador cachea 1 día (`Cache-Control`) y el service worker guarda los logos. Sin Supabase o sin la tabla sigue funcionando con las otras cachés.
 * **Cliente**: usa el logo que ya trae el dato, si falla `/api/logo/:mint`, y si falla un círculo de color con iniciales (estable por token). Los fallos se recuerdan 6 h en el dispositivo. `npm run test:logos` comprueba las fuentes reales.
+
+
+## CoinGecko
+
+Desde el 1 de diciembre de 2026, CLEOPAD usa la API pública de CoinGecko (y su API on-chain, GeckoTerminal) para estas funciones, sin clave en el plan demo:
+
+* **Gráfico de velas** (5m / 1h / 1d) en el detalle de cada token: `GET https://api.geckoterminal.com/api/v2/networks/solana/pools/{pool}/ohlcv/{minute|hour|day}`. Si el par no está en GeckoTerminal o el datacenter recibe 403/429, se usa el respaldo `https://api.coingecko.com/api/v3/coins/{id}/ohlc` o `/coins/solana/contract/{mint}/market_chart`. Los lanzamientos de CLEOPAD que aún no tienen datos externos caen a las operaciones registradas en la app.
+* **Activos principales verificados** (SOL, USDC, USDT, wBTC, cbBTC, wETH, JUP, BONK, WIF, JTO, PYTH, RAY, mSOL, jitoSOL, …): la insignia aparece en cards, búsqueda y detalle. Buscar `BTC` o `ETH` prioriza los wrapped de Solana. Precios (`/simple/price`) y logos (`/coins/{id}`) salen de CoinGecko.
+* La interfaz muestra la atribución «Datos por CoinGecko» junto al gráfico y en el detalle de un major.
+
+Variables opcionales (ver `.env.example`): `GECKOTERMINAL_API_URL`, `COINGECKO_API_URL`, `COINGECKO_API_KEY`. El proxy vive en `GET /api/tokens/:mint/chart` con caché de 30 s.
 
 ## Legal y seguridad
 

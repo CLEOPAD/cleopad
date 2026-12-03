@@ -13,6 +13,7 @@ import { BASE58, RESERVED_MSG, isReservedName, json, limitRecent, readJson, sha,
 import { founderIdsOf, profilesOf, publicAuthor, publicHandle } from '../_lib/public-profile';
 import { enrichCall, followingOf, routeV2 } from '../_lib/routes-v2';
 import { routeV3 } from '../_lib/routes-v3';
+import { MAJOR_MINTS } from '../_lib/majors';
 import { routeDbc } from '../_lib/routes-dbc';
 import { hotWalletBalance, owedByReferrer, payoutAddress, payoutConfig } from '../_lib/payouts';
 
@@ -307,7 +308,7 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
     const db = new Supabase(env);
     if (b === 'tokens') {
       const rows = await db.rest<{ mint: string }[]>('verified_tokens?select=mint&order=created_at.desc&limit=2000');
-      return json({ mints: rows.map((r) => r.mint) }, 200, { 'cache-control': 'public, max-age=30' });
+      return json({ mints: [...new Set([...MAJOR_MINTS, ...rows.map((r) => r.mint)])] }, 200, { 'cache-control': 'public, max-age=30' });
     }
     const rows = await db.rest<{ privy_user_id: string }[]>('usuarios?select=privy_user_id&verified=eq.true&limit=2000');
     const mods = await db.rest<{ user_id: string }[]>('staff_roles?select=user_id&limit=200').catch(() => []);

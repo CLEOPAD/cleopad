@@ -17,6 +17,7 @@ import {
   SOL_MINT, buildSwapTransaction, feeLamportsFor, feeMode, getQuote, referralShareBps, searchTokens, swapFeeBps, swapMemo,
   tokenInfos, usdPrices, validateSwap, verifySwap, type JupToken,
 } from './jupiter';
+import { majorUsdPrices, majorsMatching } from './majors';
 
 const enc = encodeURIComponent;
 const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -35,7 +36,7 @@ async function dexPairs(env: Env, mint: string): Promise<DexPair[]> {
 
 const mapToken = (t: JupToken, pair?: DexPair) => ({
   address: t.id,
-  pairAddress: pair?.pairAddress ?? '',
+  pairAddress: pair?.pairAddress ?? t.firstPool?.id ?? '',
   name: t.name,
   symbol: t.symbol,
   priceUsd: t.usdPrice ?? Number(pair?.priceUsd ?? 0),
@@ -343,8 +344,24 @@ export async function routeV2(request: Request, env: Env, segments: string[]): P
   if (a === 'tokens' && b === 'search' && method === 'GET') {
     const q = (new URL(request.url).searchParams.get('q') ?? '').trim();
     if (q.length < 2 || q.length > 64) throw new HttpError(400, 'Escribe al menos 2 caracteres.');
-    const rows = await searchTokens(env, q);
-    return json(rows.slice(0, 20).map((t) => mapToken(t)), 200, { 'cache-control': 'public, max-age=20' });
+    const boosted = majorsMatching(q);
+    const [rows, infos, prices] = await Promise.all([
+      searchTokens(env, q),
+      boosted.length ? tokenInfos(env, boosted.map((m) => m.mint)).catch(() => new Map<string, JupToken>()) : Promise.resolve(new Map<string, JupToken>()),
+      boosted.length ? majorUsdPrices(env).catch(() => new Map<string, number>()) : Promise.resolve(new Map<string, number>()),
+    ]);
+    const seen = new Set<string>();
+    const out: JupToken[] = [];
+    for (const m of boosted) {
+      const t = infos.get(m.mint);
+      if (!t || seen.has(m.mint)) continue;
+      const usd = prices.get(m.mint);
+      if (usd) t.usdPrice = usd;
+      out.push(t);
+      seen.add(m.mint);
+    }
+    for (const t of rows) if (t.id && !seen.has(t.id)) { out.push(t); seen.add(t.id); }
+    return json(out.slice(0, 20).map((t) => mapToken(t)), 200, { 'cache-control': 'public, max-age=20' });
   }
   // Varios tokens a la vez (guardados / favoritos): hasta 30 mints, precios y logo de Jupiter.
   if (a === 'tokens' && b === 'batch' && method === 'GET') {

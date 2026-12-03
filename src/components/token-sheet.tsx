@@ -10,6 +10,7 @@ import { copyText, shareLink } from '@/lib/push';
 import { useTokenDetail } from '@/lib/api-v2';
 import { LaunchCard, LaunchedBadge } from '@/components/launchpad';
 import { useLaunchToken } from '@/lib/api-dbc';
+import { isMajor } from '@/lib/majors';
 import { useQueryClient } from '@tanstack/react-query';
 
 const usd = (v: number | null | undefined) => (v == null ? '—' : `$${new Intl.NumberFormat('es-ES', { notation: 'compact', maximumFractionDigits: 2 }).format(v)}`);
@@ -69,7 +70,7 @@ export function TokenSheet({ token: tokenIn, onClose }: { token: MarketToken | n
           </div>
           <button onClick={onClose} className="grid size-8 place-items-center rounded-full text-zinc-500 hover:bg-zinc-800" aria-label="Cerrar"><X size={17} /></button>
         </div>
-        {verified && <p className="mt-4 flex items-center gap-2 rounded-xl border border-sky-300/25 bg-sky-300/10 p-3 text-xs font-semibold text-sky-200"><BadgeCheck size={15} /> Token verificado por CLEOPAD.</p>}
+        {verified && <p className="mt-4 flex items-center gap-2 rounded-xl border border-sky-300/25 bg-sky-300/10 p-3 text-xs font-semibold text-sky-200"><BadgeCheck size={15} /> {isMajor(token.address) ? "Activo principal de Solana · datos de CoinGecko." : "Token verificado por CLEOPAD."}</p>}
         <div className="mt-4 grid grid-cols-2 gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
           <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Precio</p><p className="mt-1 font-mono text-sm text-zinc-100">${token.priceUsd.toLocaleString('en-US', { maximumSignificantDigits: 6 })}</p></div>
           <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Cambio 24h</p><p className={`mt-1 font-mono text-sm ${token.change24h >= 0 ? 'text-lime-300' : 'text-red-300'}`}>{token.change24h >= 0 ? '+' : ''}{token.change24h.toFixed(2)}%</p></div>

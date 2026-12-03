@@ -1,51 +1,28 @@
-import { UA_HEADERS } from './market';
-// Rutas v3: Web Push (configuración y suscripciones) y gráfico de velas de un token (GeckoTerminal, gratis y sin clave).
+import { FRAMES, getCandles } from './chart';
+// Rutas v3: Web Push (configuración y suscripciones) y gráfico de velas (GeckoTerminal / CoinGecko).
 import { HttpError, type Env } from './env';
 import { verifyPrivyUser } from './privy';
 import { Supabase } from './supabase';
-import { cached } from './cache';
 import { json, readJson, str } from './http';
 import { PUSH_HOSTS } from './webpush';
 import { resolveLogo } from './logos';
 
 const enc = encodeURIComponent;
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-const GECKO = 'https://api.geckoterminal.com/api/v2';
-
-export type Candle = { t: number; o: number; h: number; l: number; c: number; v: number };
-const FRAMES: Record<string, { unit: 'minute' | 'hour' | 'day'; aggregate: number; limit: number }> = {
-  '5m': { unit: 'minute', aggregate: 5, limit: 96 },
-  '1h': { unit: 'hour', aggregate: 1, limit: 96 },
-  '1d': { unit: 'day', aggregate: 1, limit: 90 },
-};
-
-async function candles(env: Env, pair: string, tf: string): Promise<Candle[]> {
-  const f = FRAMES[tf];
-  return cached(`chart:${pair}:${tf}`, 30, async () => {
-    const url = `${(env.GECKOTERMINAL_API_URL ?? GECKO).replace(/\/$/, '')}/networks/solana/pools/${pair}/ohlcv/${f.unit}?aggregate=${f.aggregate}&limit=${f.limit}&currency=usd`;
-    const res = await fetch(url, { headers: { accept: 'application/json;version=20230302', ...UA_HEADERS }, signal: AbortSignal.timeout(9_000) });
-    if (res.status === 404) return [];
-    if (!res.ok) throw new HttpError(502, 'El servicio de gráficos no respondió. Inténtalo de nuevo.');
-    const body = (await res.json()) as { data?: { attributes?: { ohlcv_list?: number[][] } } };
-    return (body.data?.attributes?.ohlcv_list ?? [])
-      .filter((r) => r.length >= 6 && r.slice(0, 6).every((n) => Number.isFinite(n)))
-      .map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v }))
-      .sort((x, y) => x.t - y.t);
-  });
-}
 
 export async function routeV3(request: Request, env: Env, segments: string[]): Promise<Response | null> {
   const [a, b, c] = segments;
   const method = request.method;
 
-  // ---- Gráfico de velas ----
+  // ---- Gráfico de velas (GeckoTerminal / CoinGecko; el par es opcional: se resuelve el pool) ----
   if (a === 'tokens' && b && c === 'chart' && method === 'GET') {
     const url = new URL(request.url);
     const pair = url.searchParams.get('pair') ?? '';
     const tf = url.searchParams.get('tf') ?? '1h';
-    if (!B58.test(b) || !B58.test(pair)) throw new HttpError(400, 'Token o par no válido.');
+    if (!B58.test(b)) throw new HttpError(400, 'Token no válido.');
+    if (pair && !B58.test(pair)) throw new HttpError(400, 'Token o par no válido.');
     if (!FRAMES[tf]) throw new HttpError(400, 'Marco de tiempo no válido (5m, 1h, 1d).');
-    return json({ mint: b, pair, tf, candles: await candles(env, pair, tf) }, 200, { 'cache-control': 'public, max-age=20' });
+    return json({ mint: b, pair: pair || null, tf, candles: await getCandles(env, b, pair || null, tf) }, 200, { 'cache-control': 'public, max-age=20' });
   }
 
   // ---- Logo de un token: redirige a la imagen (DexScreener → Jupiter → GeckoTerminal → lista de Solana); 404 si no hay ----
