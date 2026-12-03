@@ -31,6 +31,18 @@ export interface Env {
   FEE_LAUNCH_SOL?: string;
   /** SOL por destacar (boost) una call. Por defecto 0.02. */
   FEE_BOOST_SOL?: string;
+
+  // ---- Trading (Jupiter) ----
+  /** Base de la API de Jupiter. Por defecto https://lite-api.jup.ag (sin key). */
+  JUPITER_API_URL?: string;
+  /** Opcional: API key de Jupiter (portal.jup.ag); si existe se usa https://api.jup.ag. */
+  JUPITER_API_KEY?: string;
+  /** Comisión de plataforma en swaps, en puntos básicos (50 = 0.5%). Máx. 300. */
+  SWAP_FEE_BPS?: string;
+  /** Parte de la comisión de swaps que se acredita al referidor, en bps de la comisión (2500 = 25%). */
+  REFERRAL_SHARE_BPS?: string;
+  /** Solo pruebas locales: base alternativa de DexScreener. */
+  DEXSCREENER_API_URL?: string;
 }
 
 export const DEFAULT_PRIVY_APP_ID = 'cmun0nkpw00640cjwdvfbdbn0';

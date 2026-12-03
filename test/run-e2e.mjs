@@ -1,6 +1,10 @@
 // Arranca wrangler (Pages Functions) con variables de prueba que apuntan al mock de test/e2e.mjs y lo ejecuta.
 // Uso: npm run test:e2e   (requiere `npm run build` previo: sirve dist/ + functions/)
 import { spawn } from 'node:child_process';
+import { rmSync } from 'node:fs';
+
+// La Cache API persiste entre ejecuciones: se empieza siempre desde cero.
+for (const port of [8821, 8822]) rmSync(`.wrangler/e2e-${port}`, { recursive: true, force: true });
 
 const ADMIN_WALLET = 'AdminWaxxetXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX'; // = ADMIN_WALLET de e2e.mjs
 const common = {
@@ -13,6 +17,8 @@ const common = {
   SOLANA_RPC_STRICT: '1',
   ADMIN_PRIVY_IDS: 'did:privy:admin',
   ADMIN_WALLETS: ADMIN_WALLET,
+  JUPITER_API_URL: 'http://127.0.0.1:9999/jup',
+  DEXSCREENER_API_URL: 'http://127.0.0.1:9999/dex',
 };
 const start = (port, extra) => {
   const args = ['wrangler', 'pages', 'dev', 'dist', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', `.wrangler/e2e-${port}`, '--inspector-port', String(port + 100)];

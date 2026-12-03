@@ -6,32 +6,9 @@ import { Supabase } from '../_lib/supabase';
 import { isAdminUser, adminIds, privyLinkedWallets } from '../_lib/admin';
 import { feeConfig, feeLamports, feeMemo, latestBlockhash, requireTreasury, verifyFeeTransaction, LAMPORTS_PER_SOL, type FeeKind } from '../_lib/fees';
 
-const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,64}$/;
-const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8' };
-
-const json = (data: unknown, status = 200, extra: Record<string, string> = {}) =>
-  new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...extra } });
-
-async function readJson<T extends Record<string, unknown>>(request: Request): Promise<T> {
-  try {
-    const body = await request.json();
-    if (body && typeof body === 'object' && !Array.isArray(body)) return body as T;
-  } catch {
-    /* cae al error de abajo */
-  }
-  throw new HttpError(400, 'El cuerpo de la petición debe ser JSON válido.');
-}
-
-function str(value: unknown, field: string, { min = 0, max }: { min?: number; max: number }): string {
-  if (typeof value !== 'string') {
-    if (min === 0 && (value === undefined || value === null)) return '';
-    throw new HttpError(400, `El campo "${field}" es obligatorio.`);
-  }
-  const trimmed = value.trim();
-  if (trimmed.length < min) throw new HttpError(400, `El campo "${field}" es obligatorio.`);
-  if (trimmed.length > max) throw new HttpError(400, `El campo "${field}" admite como máximo ${max} caracteres.`);
-  return trimmed;
-}
+import { BASE58, json, readJson, sha, str } from '../_lib/http';
+import { enrichCall, followingOf, routeV2 } from '../_lib/routes-v2';
+import { referralShareBps } from '../_lib/jupiter';
 
 type CallRow = {
   id: number;
@@ -43,10 +20,12 @@ type CallRow = {
   token_address: string | null;
   created_at: string;
   boosted_until?: string | null;
+  price_at_call?: number | string | null;
+  token_symbol?: string | null;
   likes?: { count: number }[];
 };
 
-const CALL_COLUMNS = 'id,author_id,author_handle,wallet,text,tag,token_address,created_at,boosted_until';
+const CALL_COLUMNS = 'id,author_id,author_handle,wallet,text,tag,token_address,created_at,boosted_until,price_at_call,token_symbol';
 
 const mapCall = (row: CallRow, isLiked: boolean) => ({
   id: row.id,
@@ -59,6 +38,8 @@ const mapCall = (row: CallRow, isLiked: boolean) => ({
   createdAt: row.created_at,
   likeCount: row.likes?.[0]?.count ?? 0,
   isLiked,
+  priceAtCall: row.price_at_call == null ? null : Number(row.price_at_call),
+  tokenSymbol: row.token_symbol ?? null,
   boosted: Boolean(row.boosted_until && new Date(row.boosted_until).getTime() > Date.now()),
 });
 
@@ -79,12 +60,8 @@ async function likeCount(db: Supabase, callId: number): Promise<number> {
   return rows[0]?.likes?.[0]?.count ?? 0;
 }
 
-async function sha(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
-  return [...new Uint8Array(digest)].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
-}
 
-async function route(request: Request, env: Env, segments: string[]): Promise<Response> {
+async function route(request: Request, env: Env, segments: string[], waitUntil?: (p: Promise<unknown>) => void): Promise<Response> {
   const method = request.method;
   const [a, b, c] = segments;
 
@@ -105,7 +82,14 @@ async function route(request: Request, env: Env, segments: string[]): Promise<Re
     if (method === 'GET') {
       const userId = await verifyPrivyUser(request, env, false);
       const db = new Supabase(env);
-      const rows = await db.rest<CallRow[]>(`calls?select=${CALL_COLUMNS},likes(count)&order=created_at.desc&limit=100`);
+      let authorFilter = '';
+      if (new URL(request.url).searchParams.get('feed') === 'following') {
+        if (!userId) throw new HttpError(401, 'Inicia sesión para ver a quién sigues.');
+        const following = await followingOf(db, userId);
+        if (following.length === 0) return json([], 200, { 'cache-control': 'no-store' });
+        authorFilter = `&author_id=in.(${enc(following.slice(0, 300).map((id) => `"${id}"`).join(','))})`;
+      }
+      const rows = await db.rest<CallRow[]>(`calls?select=${CALL_COLUMNS},likes(count)${authorFilter}&order=created_at.desc&limit=100`);
       let liked = new Set<number>();
       if (userId && rows.length > 0) {
         const mine = await db.rest<{ call_id: number }[]>(
@@ -141,6 +125,9 @@ async function route(request: Request, env: Env, segments: string[]): Promise<Re
           token_address: tokenAddress || null,
         },
       });
+      // Precio al publicar (para el ranking de callers) y aviso a seguidores; no bloquea la respuesta.
+      const work = enrichCall(env, db, row);
+      if (waitUntil) waitUntil(work); else await work;
       return json(mapCall({ ...row, likes: [{ count: 0 }] }, false), 201);
     }
   }
@@ -477,7 +464,17 @@ async function route(request: Request, env: Env, segments: string[]): Promise<Re
         bucket.lamports += Number(p.lamports);
         total += Number(p.lamports);
       }
+      const [swapTrades, refs] = await Promise.all([
+        db.rest<{ user_id: string; fee_lamports: number | string }[]>('trades?select=user_id,fee_lamports&fee_lamports=gt.0&limit=20000').catch(() => []),
+        db.rest<{ referee_id: string; referrer_id: string }[]>('referrals?select=referee_id,referrer_id&limit=20000').catch(() => []),
+      ]);
+      const swapFeeLamports = swapTrades.reduce((acc, t) => acc + Number(t.fee_lamports), 0);
+      const refOf = new Map(refs.map((r) => [r.referee_id, r.referrer_id]));
+      const owed = new Map<string, number>();
+      for (const t of swapTrades) { const ref = refOf.get(t.user_id); if (ref) owed.set(ref, (owed.get(ref) ?? 0) + (Number(t.fee_lamports) * referralShareBps(env)) / 10_000); }
       return json({
+        swapFees: { count: swapTrades.length, lamports: swapFeeLamports, sol: swapFeeLamports / LAMPORTS_PER_SOL },
+        referralOwed: [...owed].map(([userId, lamports]) => ({ userId, sol: lamports / LAMPORTS_PER_SOL })).sort((x, y) => y.sol - x.sol).slice(0, 50),
         verifiedTokens: tokens.map((t) => ({ mint: t.mint, note: t.note, createdAt: t.created_at })),
         verifiedUsers: users.map((u) => ({ userId: u.privy_user_id, username: u.username, wallet: u.wallet_address })),
         pending: pending.map(mapReq),
@@ -531,14 +528,17 @@ async function route(request: Request, env: Env, segments: string[]): Promise<Re
     }
   }
 
+  const v2 = await routeV2(request, env, segments);
+  if (v2) return v2;
+
   throw new HttpError(404, 'Ruta no encontrada.');
 }
 
-export const onRequest: PagesFunction<Env> = async ({ request, env, params }) => {
+export const onRequest: PagesFunction<Env> = async ({ request, env, params, waitUntil }) => {
   const raw = params.path;
   const segments = (Array.isArray(raw) ? raw : raw ? [raw] : []).map((part) => decodeURIComponent(part));
   try {
-    return await route(request, env, segments);
+    return await route(request, env, segments, (p) => waitUntil(p));
   } catch (error) {
     if (error instanceof HttpError) return json({ error: error.message }, error.status);
     console.error('unhandled', error);

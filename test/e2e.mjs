@@ -3,6 +3,7 @@
 // Mock en :9999: JWKS de Privy, PostgREST/Storage de Supabase, API REST de Privy y RPC de Solana (getTransaction, etc.).
 import http from 'node:http';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
+import { getAddressDecoder, getAddressEncoder, getTransactionDecoder, getCompiledTransactionMessageDecoder } from '@solana/kit';
 
 const { publicKey, privateKey } = await generateKeyPair('ES256');
 const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'ES256', use: 'sig' };
@@ -21,21 +22,49 @@ const TABLES = {
   verified_tokens: { unique: ['mint'] },
   fee_payments: { id: true, unique: ['signature'], defaults: { applied: false } },
   verification_requests: { id: true, defaults: { status: 'pending', resolved_at: null, resolution_note: null } },
+  trades: { id: true, unique: ['signature'], defaults: { fee_lamports: 0 } },
+  follows: { unique: ['follower_id', 'followee_id'] },
+  price_alerts: { id: true, defaults: { active: true, triggered_at: null } },
+  notifications: { id: true, defaults: { read_at: null } },
+  referral_codes: { unique: ['user_id'], unique2: ['code'] },
+  referrals: { unique: ['referee_id'] },
 };
 const db = Object.fromEntries(Object.keys(TABLES).map((t) => [t, []]));
 let nextId = 1;
 const txs = new Map(); // firma -> resultado de getTransaction (simulado)
 const PRIVY_WALLETS = {}; // did -> wallets vinculadas (API REST de Privy simulada)
 const rpcLog = [];
+const SOL = 'So11111111111111111111111111111111111111112';
+const ACCOUNTS = {}; // getAccountInfo / getMultipleAccounts simulados
+const DEX_PAIRS = {};
+const JUP = { prices: {}, tokens: {}, holdings: {}, swapIx: null };
+function jupMock(url, raw, send) {
+  const path = url.pathname.replace('/jup', '');
+  if (path === '/price/v3') return send(200, Object.fromEntries(url.searchParams.get('ids').split(',').filter((m) => JUP.prices[m] !== undefined).map((m) => [m, { usdPrice: JUP.prices[m] }])));
+  if (path === '/tokens/v2/search') { const q = url.searchParams.get('query'); const list = q.split(',').map((m) => JUP.tokens[m]).filter(Boolean); return send(200, list.length ? list : Object.values(JUP.tokens).filter((t) => t.symbol.toLowerCase().startsWith(q.toLowerCase()))); }
+  if (path.startsWith('/ultra/v1/holdings/')) return send(200, JUP.holdings[path.split('/').pop()] ?? { uiAmount: 0, tokens: {} });
+  if (path === '/swap/v1/quote') {
+    const q = Object.fromEntries(url.searchParams); const amt = BigInt(q.amount);
+    const out = q.inputMint === SOL ? (amt * 50n).toString() : (amt / 50n).toString();
+    return send(200, { inputMint: q.inputMint, outputMint: q.outputMint, inAmount: q.amount, outAmount: out, otherAmountThreshold: out, priceImpactPct: '0.001', slippageBps: Number(q.slippageBps), platformFee: q.platformFeeBps ? { amount: '1', feeBps: Number(q.platformFeeBps) } : null, routePlan: [{ swapInfo: { label: 'Meteora DLMM' } }] });
+  }
+  if (path === '/swap/v1/swap-instructions') { JUP.lastSwapBody = JSON.parse(raw); return send(200, JUP.swapIx(JUP.lastSwapBody)); }
+  return send(404, {});
+}
 
 const matchesFilters = (row, q) => {
   for (const [key, raw] of q.entries()) {
     if (['select', 'order', 'limit', 'on_conflict'].includes(key)) continue;
     const [op, ...rest] = raw.split('.'); const val = rest.join('.');
-    const cell = String(row[key]);
+    const cell = String(row[key]); const v = row[key];
     if (op === 'eq' && cell !== val) return false;
     if (op === 'neq' && cell === val) return false;
-    if (op === 'in' && !val.replace(/^\(|\)$/g, '').split(',').includes(cell)) return false;
+    if (op === 'in' && !val.replace(/^\(|\)$/g, '').split(',').map((x) => x.replace(/^"|"$/g, '')).includes(cell)) return false;
+    if (op === 'is' && val === 'null' && v != null) return false;
+    if (op === 'not' && val === 'is.null' && v == null) return false;
+    const cmp = (x) => (typeof v === 'number' || /^-?\d+(\.\d+)?$/.test(val) ? Number(v) - Number(val) : String(v).localeCompare(val));
+    if (op === 'gt' && !(v != null && cmp() > 0)) return false;
+    if (op === 'gte' && !(v != null && cmp() >= 0)) return false;
   }
   return true;
 };
@@ -45,8 +74,12 @@ const mock = http.createServer(async (req, res) => {
   const chunks = []; for await (const c of req) chunks.push(c);
   const raw = Buffer.concat(chunks);
   if (url.pathname === '/jwks') return send(200, { keys: [jwk] });
+  if (url.pathname.startsWith('/jup/')) return jupMock(url, raw, send);
+  if (url.pathname.startsWith('/dex/')) return send(200, DEX_PAIRS[url.pathname.split('/').pop()] ?? []);
   if (url.pathname === '/rpc') { // Solana RPC simulado
     const { method, params } = JSON.parse(raw); rpcLog.push(method);
+    if (method === 'getAccountInfo') return send(200, { jsonrpc: '2.0', id: 1, result: { value: ACCOUNTS[params[0]] ?? null } });
+    if (method === 'getMultipleAccounts') return send(200, { jsonrpc: '2.0', id: 1, result: { value: params[0].map((k) => ACCOUNTS[k] ?? null) } });
     if (method === 'getTransaction') return send(200, { jsonrpc: '2.0', id: 1, result: txs.get(params[0]) ?? null });
     if (method === 'getLatestBlockhash') return send(200, { jsonrpc: '2.0', id: 1, result: { value: { blockhash: 'EkSnNWid2cvwEVnVx9aBqawnmiCNiDgp3gUdkDPTKN1N', lastValidBlockHeight: 1234 } } });
     if (method === 'getBalance') return send(200, { jsonrpc: '2.0', id: 1, result: { value: 5_000_000_000 } });
@@ -76,6 +109,7 @@ const mock = http.createServer(async (req, res) => {
     const made = [];
     for (const it of items) {
       if (table === 'likes' && !db.calls.some((c) => c.id === it.call_id)) return send(409, { code: '23503' });
+      if (cfg.unique2 && rows.some((r) => cfg.unique2.every((k) => r[k] === it[k]))) return send(409, { code: '23505' });
       const dup = cfg.unique && rows.find((r) => cfg.unique.every((k) => r[k] === it[k]));
       if (dup) {
         if (prefer.includes('ignore-duplicates')) continue;
@@ -276,11 +310,159 @@ PRIVY_WALLETS['did:privy:alice'] = [aliceW];
 const callAuto = (await call('/calls', { method: 'POST', token: alice, body: { text: 'tercera', authorHandle: '@alice' } })).json.id;
 r = await call(`/calls/${callAuto}/boost`, { method: 'POST', token: alice, body: { wallet: bobW, signature: addTx({ payer: bobW, lamports: 20_000_000, memo: memoFor('boost', String(callAuto), 'did:privy:alice') }) } }); check('wallet que Privy no vincula al usuario -> 403', r.status === 403, JSON.stringify(r));
 
+// ============================ v2: trading, cartera, seguridad, social, alertas, referidos ============================
+console.log('\n--- Trading (Jupiter) ---');
+const addrDec = getAddressDecoder();
+const realAddr = () => addrDec.decode(randomBytes(32));
+const SWAP_W = realAddr(), BOB_SW = realAddr(), TOK = realAddr(), TOK_BAD = realAddr(), LB1 = realAddr(), LB2 = realAddr(), ALERT_T = realAddr();
+const ALT = realAddr(), ALT_ENTRY = realAddr(), POOL = realAddr(), JUP_PROG = 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4';
+PRIVY_WALLETS['did:privy:alice'] = [aliceW, SWAP_W];
+PRIVY_WALLETS['did:privy:bob'] = [BOB_SW];
+const altData = Buffer.concat([Buffer.alloc(56), Buffer.from(getAddressEncoder().encode(ALT_ENTRY)), Buffer.from(getAddressEncoder().encode(POOL))]).toString('base64');
+ACCOUNTS[ALT] = { data: [altData, 'base64'], owner: 'AddressLookupTab1e1111111111111111111111111', lamports: 1, executable: false };
+const cuData = Buffer.from([2, 0x40, 0x0d, 0x03, 0x00]).toString('base64'); // SetComputeUnitLimit(200000)
+JUP.swapIx = (body) => ({
+  computeBudgetInstructions: [{ programId: 'ComputeBudget111111111111111111111111111111', accounts: [], data: cuData }],
+  setupInstructions: [],
+  swapInstruction: { programId: JUP_PROG, accounts: [{ pubkey: body.userPublicKey, isSigner: true, isWritable: true }, { pubkey: ALT_ENTRY, isSigner: false, isWritable: true }, { pubkey: POOL, isSigner: false, isWritable: false }], data: Buffer.from([1, 2, 3]).toString('base64') },
+  cleanupInstruction: null, otherInstructions: [], addressLookupTableAddresses: [ALT],
+});
+JUP.tokens[TOK] = { id: TOK, name: 'Cleo Cat', symbol: 'CCAT', decimals: 6, usdPrice: 0.002, liquidity: 250000, mcap: 2e6, holderCount: 4200, organicScore: 80, isVerified: true, firstPool: { createdAt: new Date(Date.now() - 30 * 864e5).toISOString() }, audit: { mintAuthorityDisabled: true, freezeAuthorityDisabled: true, topHoldersPercentage: 18, devBalancePercentage: 0.5 } };
+JUP.tokens[TOK_BAD] = { id: TOK_BAD, name: 'Rug Inu', symbol: 'RUG', decimals: 6, usdPrice: 0.0001, liquidity: 3000, holderCount: 40, organicScore: 5, firstPool: { createdAt: new Date(Date.now() - 2 * 3.6e6).toISOString() }, audit: { topHoldersPercentage: 80, devBalancePercentage: 30 } };
+ACCOUNTS[TOK] = { owner: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', data: { parsed: { info: { mintAuthority: null, freezeAuthority: null } } } };
+ACCOUNTS[TOK_BAD] = { owner: 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb', data: { parsed: { info: { mintAuthority: realAddr(), freezeAuthority: realAddr(), extensions: [{ extension: 'permanentDelegate' }] } } } };
+JUP.prices[TOK] = 0.002;
+r = await call('/swap/config'); check('swap/config: 0.5% y modo transferencia (tesorería sin cuenta wSOL)', r.status === 200 && r.json.feeBps === 50 && r.json.feeMode === 'transfer' && r.json.quickBuySol.join() === '0.1,0.5,1', JSON.stringify(r.json));
+r = await call('/swap/quote', { method: 'POST', body: { mint: TOK, side: 'buy', amount: '100000000', slippageBps: 100 } });
+check('cotizar compra de 0.1 SOL -> comisión 0.0005 SOL', r.status === 200 && r.json.feeLamports === '500000' && r.json.outAmount === '5000000000' && r.json.route[0] === 'Meteora DLMM', JSON.stringify(r));
+r = await call('/swap/quote', { method: 'POST', body: { mint: TOK, side: 'sell', amount: '5000000000', slippageBps: 300 } });
+check('cotizar venta -> comisión sobre el SOL recibido', r.status === 200 && r.json.feeLamports === String((5000000000n / 50n) * 50n / 10000n), JSON.stringify(r.json));
+r = await call('/swap/quote', { method: 'POST', body: { mint: 'nope', side: 'buy', amount: '1' } }); check('cotizar mint inválido -> 400', r.status === 400);
+r = await call('/swap/quote', { method: 'POST', body: { mint: TOK, side: 'buy', amount: '1000', slippageBps: 6000 } }); check('slippage > 50% -> 400', r.status === 400);
+r = await call('/swap/quote', { method: 'POST', body: { mint: TOK, side: 'buy', amount: '2000000000000' } }); check('compra > 1000 SOL -> 400', r.status === 400);
+r = await call('/swap/quote', { method: 'POST', body: { mint: ADDR, side: 'buy', amount: '1000' } }); check('operar SOL contra SOL -> 400', r.status === 400);
+r = await call('/swap/build', { method: 'POST', body: { mint: TOK, side: 'buy', amount: '100000000', wallet: SWAP_W } }); check('armar swap sin sesión -> 401', r.status === 401);
+r = await call('/swap/build', { method: 'POST', token: alice, body: { mint: TOK, side: 'buy', amount: '100000000', wallet: BOB_SW } }); check('armar swap con wallet ajena -> 403', r.status === 403);
+r = await call('/swap/build', { method: 'POST', token: alice, body: { mint: TOK, side: 'buy', amount: '100000000', slippageBps: 150, wallet: SWAP_W } });
+check('armar swap -> transacción v0 base64', r.status === 200 && typeof r.json.transaction === 'string' && r.json.feeLamports === '500000' && r.json.feeMode === 'transfer', JSON.stringify(r).slice(0, 300));
+if (r.status === 200) {
+  const tx = getTransactionDecoder().decode(Buffer.from(r.json.transaction, 'base64'));
+  const msg = getCompiledTransactionMessageDecoder().decode(tx.messageBytes);
+  const keys = msg.staticAccounts;
+  const prog = (ix) => keys[ix.programAddressIndex];
+  const tr = msg.instructions.find((ix) => prog(ix) === '11111111111111111111111111111111');
+  const memo = msg.instructions.find((ix) => prog(ix) === 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr');
+  const cu = msg.instructions.find((ix) => prog(ix) === 'ComputeBudget111111111111111111111111111111');
+  check('el pagador y firmante es la wallet del usuario', keys[0] === SWAP_W && msg.header.numSignerAccounts === 1);
+  check('incluye transferencia de 500000 lamports a la tesorería', tr && Buffer.from(tr.data).readBigUInt64LE(4) === 500000n && keys[tr.accountIndices[1]] === TREASURY);
+  check('incluye el memo cleopad:swap:<usuario>', memo && Buffer.from(memo.data).toString() === `cleopad:swap:${userHash('did:privy:alice')}`);
+  check('límite de cómputo ampliado (+40k) para transferencia y memo', cu && Buffer.from(cu.data).readUInt32LE(1) === 240000);
+  check('usa la tabla de direcciones (ALT) del swap', msg.addressTableLookups?.length === 1 && msg.addressTableLookups[0].lookupTableAddress === ALT && !keys.includes(ALT_ENTRY), JSON.stringify(msg.addressTableLookups));
+  check('Jupiter recibió dynamicComputeUnitLimit y sin feeAccount', JUP.lastSwapBody.dynamicComputeUnitLimit === true && !JUP.lastSwapBody.feeAccount && JUP.lastSwapBody.userPublicKey === SWAP_W);
+}
+/** Swap confirmado simulado: cambio de saldos y memo. */
+const addSwap = ({ wallet: w, mint, tokenDelta, solDelta, fee, memo, decimals = 6, pre = 0n }) => {
+  const sig = b58(64);
+  const tb = (amount) => [{ accountIndex: 2, mint, owner: w, uiTokenAmount: { amount: String(amount), decimals } }];
+  txs.set(sig, { meta: { err: null, preBalances: [10e9, 1e9, 0], postBalances: [10e9 + solDelta, 1e9 + (fee ?? 0), 0], preTokenBalances: tb(pre), postTokenBalances: tb(pre + tokenDelta) },
+    transaction: { message: { accountKeys: [{ pubkey: w, signer: true }, { pubkey: TREASURY, signer: false }, { pubkey: realAddr(), signer: false }],
+      instructions: [...(fee ? [{ program: 'system', programId: '11111111111111111111111111111111', parsed: { type: 'transfer', info: { source: w, destination: TREASURY, lamports: fee } } }] : []),
+        { program: 'spl-memo', programId: 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr', parsed: memo }] } } });
+  return sig;
+};
+const aMemo = `cleopad:swap:${userHash('did:privy:alice')}`, bMemoS = `cleopad:swap:${userHash('did:privy:bob')}`;
+const buySig = addSwap({ wallet: SWAP_W, mint: TOK, tokenDelta: 5_000_000_000n, solDelta: -100_500_000, fee: 500_000, memo: aMemo });
+r = await call('/trades', { method: 'POST', token: bob, body: { signature: buySig, wallet: SWAP_W, mint: TOK } }); check('bob no puede registrar el swap de alice -> 400', r.status === 400, JSON.stringify(r));
+r = await call('/trades', { method: 'POST', token: alice, body: { signature: b58(64), wallet: SWAP_W, mint: TOK } }); check('swap aún no confirmado -> 409 (reintentar)', r.status === 409);
+r = await call('/trades', { method: 'POST', token: alice, body: { signature: buySig, wallet: SWAP_W, mint: TOK } });
+check('registrar compra verificada on-chain', r.status === 201 && r.json.side === 'buy' && r.json.tokenAmount === 5000 && Math.abs(r.json.solAmount - 0.1005) < 1e-9 && r.json.feeLamports === 500000, JSON.stringify(r));
+r = await call('/trades', { method: 'POST', token: alice, body: { signature: buySig, wallet: SWAP_W, mint: TOK } }); check('registrar el mismo swap dos veces -> 409', r.status === 409);
+const sellSig = addSwap({ wallet: SWAP_W, mint: TOK, tokenDelta: -2_500_000_000n, pre: 5_000_000_000n, solDelta: 79_600_000, fee: 400_000, memo: aMemo });
+r = await call('/trades', { method: 'POST', token: alice, body: { signature: sellSig, wallet: SWAP_W, mint: TOK } }); check('registrar venta de la mitad', r.status === 201 && r.json.side === 'sell' && r.json.tokenAmount === 2500, JSON.stringify(r));
+r = await call('/trades', { token: alice }); check('historial de trades de alice', r.status === 200 && r.json.length === 2);
+
+console.log('\n--- Cartera y PnL ---');
+JUP.holdings[SWAP_W] = { uiAmount: 9.9, tokens: { [TOK]: [{ uiAmount: 2500 }] } };
+JUP.prices[ADDR] = 200; // SOL = $200 → TOK = 0.002/200 = 0.00001 SOL
+r = await call(`/portfolio/${SWAP_W}`, { token: alice });
+const pos = r.json?.holdings?.find((p) => p.mint === TOK);
+check('cartera: posición con valor, costo y PnL', r.status === 200 && pos && pos.amount === 2500 && pos.symbol === 'CCAT' && Math.abs(pos.valueUsd - 5) < 1e-6, JSON.stringify(r.json).slice(0, 600));
+check('PnL realizado de la venta (0.0796 - 0.05025 SOL)', pos && Math.abs(pos.realizedSol - (0.0796 - 0.05025)) < 1e-6, JSON.stringify(pos));
+check('PnL no realizado (0.025 - 0.05025 SOL)', pos && Math.abs(pos.unrealizedSol - (0.025 - 0.05025)) < 1e-6, JSON.stringify(pos));
+check('saldo SOL y totales', r.json?.sol?.amount === 9.9 && typeof r.json.totals?.valueUsd === 'number', JSON.stringify(r.json?.totals));
+r = await call(`/portfolio/${SWAP_W}`); check('cartera pública sin sesión (sin PnL)', r.status === 200 && r.json.holdings.find((p) => p.mint === TOK)?.costSol === null, JSON.stringify(r.json).slice(0, 300));
+r = await call('/portfolio/no-valida'); check('cartera de wallet inválida -> 400', r.status === 400);
+
+console.log('\n--- Seguridad del token ---');
+r = await call(`/tokens/${TOK}/safety`); check('token sano -> riesgo bajo', r.status === 200 && r.json.score >= 90 && r.json.level === 'bajo', JSON.stringify(r.json));
+r = await call(`/tokens/${TOK_BAD}/safety`);
+check('token con mint/freeze activos y delegado permanente -> riesgo alto (≤35)', r.status === 200 && r.json.score <= 35 && r.json.level === 'alto' && ['mint', 'freeze', 'ext'].every((id) => r.json.checks.find((c) => c.id === id)?.status === 'bad'), JSON.stringify(r.json));
+r = await call('/tokens/search?q=cc'); check('buscar tokens por símbolo', r.status === 200 && r.json[0]?.address === TOK && r.json[0].symbol === 'CCAT', JSON.stringify(r.json));
+r = await call('/tokens/search?q=c'); check('búsqueda demasiado corta -> 400', r.status === 400);
+r = await call(`/tokens/${TOK}`); check('detalle de token desde Jupiter', r.status === 200 && r.json.name === 'Cleo Cat' && r.json.holders === 4200, JSON.stringify(r.json));
+
+console.log('\n--- Seguir traders, feed y ranking ---');
+r = await call('/follows/did:privy:bob', { method: 'POST' }); check('seguir sin sesión -> 401', r.status === 401);
+r = await call('/follows/did:privy:alice', { method: 'POST', token: alice }); check('seguirse a uno mismo -> 400', r.status === 400);
+r = await call('/follows/did:privy:bob', { method: 'POST', token: alice }); check('alice sigue a bob', r.status === 200 && r.json.following === true);
+r = await call('/follows/did:privy:bob', { method: 'POST', token: alice }); check('seguir dos veces es idempotente', r.status === 200 && db.follows.length === 1, JSON.stringify(db.follows));
+r = await call('/follows', { token: alice }); check('lista de seguidos', r.json.following.includes('did:privy:bob'));
+r = await call('/calls?feed=following', { token: alice }); check('feed Siguiendo vacío antes de que bob publique', r.status === 200 && r.json.length === 0, JSON.stringify(r.json));
+r = await call('/calls?feed=following'); check('feed Siguiendo sin sesión -> 401', r.status === 401);
+JUP.prices[LB1] = 1; JUP.prices[LB2] = 2;
+JUP.tokens[LB1] = { id: LB1, name: 'Uno', symbol: 'UNO', decimals: 6 }; JUP.tokens[LB2] = { id: LB2, name: 'Dos', symbol: 'DOS', decimals: 6 };
+const c1 = await call('/calls', { method: 'POST', token: bob, body: { text: 'Compro $UNO', authorHandle: '@bob', tag: '$UNO', tokenAddress: LB1 } });
+const c2 = await call('/calls', { method: 'POST', token: bob, body: { text: 'Compro $DOS', authorHandle: '@bob', tag: '$DOS', tokenAddress: LB2 } });
+await call('/calls', { method: 'POST', token: alice, body: { text: 'Mi call $DOS', authorHandle: '@alice', tag: '$DOS', tokenAddress: LB2 } });
+for (let i = 0; i < 20 && !(db.calls.find((x) => x.id === c2.json.id)?.price_at_call); i++) await new Promise((res) => setTimeout(res, 100));
+check('la call guarda precio y símbolo al publicar', Number(db.calls.find((x) => x.id === c1.json.id)?.price_at_call) === 1 && db.calls.find((x) => x.id === c1.json.id)?.token_symbol === 'UNO', JSON.stringify(db.calls.find((x) => x.id === c1.json.id)));
+r = await call('/calls?feed=following', { token: alice }); check('feed Siguiendo solo muestra calls de bob', r.status === 200 && r.json.length === 2 && r.json.every((x) => x.authorId === 'did:privy:bob') && r.json[0].priceAtCall !== undefined, JSON.stringify(r.json.map((x) => x.authorId)));
+await new Promise((res) => setTimeout(res, 300));
+r = await call('/notifications', { token: alice }); check('alice recibe aviso de las calls de bob', r.status === 200 && r.json.items.filter((n) => n.kind === 'follow_call').length === 2, JSON.stringify(r.json));
+JUP.prices[LB1] = 3; JUP.prices[LB2] = 2.2; // UNO +200%, DOS +10%
+r = await call('/leaderboard?days=7');
+check('ranking: bob primero (+105% promedio) y alice segunda (+10%)', r.status === 200 && r.json[0]?.userId === 'did:privy:bob' && Math.abs(r.json[0].avgReturnPct - 105) < 1e-6 && r.json[0].winRate === 1 && r.json[0].best.symbol === 'UNO' && r.json[1]?.userId === 'did:privy:alice', JSON.stringify(r.json));
+r = await call('/leaderboard?days=2'); check('ventana de ranking inválida -> 400', r.status === 400);
+r = await call('/follows/did:privy:bob', { method: 'DELETE', token: alice }); check('dejar de seguir', r.status === 200 && r.json.following === false && db.follows.length === 0);
+
+console.log('\n--- Alertas y notificaciones ---');
+JUP.prices[ALERT_T] = 0.5; JUP.tokens[ALERT_T] = { id: ALERT_T, name: 'Alerta', symbol: 'ALRT', decimals: 6 };
+r = await call('/alerts', { method: 'POST', token: alice, body: { mint: ALERT_T, direction: 'sideways', targetUsd: 1 } }); check('alerta con dirección inválida -> 400', r.status === 400);
+r = await call('/alerts', { method: 'POST', token: alice, body: { mint: ALERT_T, direction: 'above', targetUsd: -1 } }); check('alerta con precio negativo -> 400', r.status === 400);
+r = await call('/alerts', { method: 'POST', token: alice, body: { mint: ALERT_T, direction: 'above', targetUsd: 0.4, symbol: 'ALRT' } }); const alertId = r.json?.id; check('crear alerta "sube a $0.4"', r.status === 201 && r.json.active === true, JSON.stringify(r));
+r = await call('/alerts', { method: 'POST', token: alice, body: { mint: ALERT_T, direction: 'below', targetUsd: 0.1 } }); const alert2 = r.json?.id; check('crear alerta "baja a $0.1"', r.status === 201);
+r = await call(`/alerts/${alert2}`, { method: 'DELETE', token: bob }); r = await call('/alerts', { token: alice }); check('bob no puede borrar alertas de alice', r.json.length === 2);
+r = await call('/notifications', { token: alice });
+check('la alerta se dispara al consultar y crea notificación', r.json.items.some((n) => n.kind === 'alert' && /ALRT superó/.test(n.title)) && db.price_alerts.find((a) => a.id === alertId).active === false, JSON.stringify(r.json.items.filter((n) => n.kind === 'alert')));
+r = await call('/notifications', { token: alice }); check('no se duplica la notificación', r.json.items.filter((n) => n.kind === 'alert').length === 1);
+check('la alerta "baja a" sigue activa', db.price_alerts.find((a) => a.id === alert2).active === true);
+r = await call('/notifications/read', { method: 'POST', token: alice }); r = await call('/notifications', { token: alice }); check('marcar todo como leído -> 0 sin leer', r.json.unread === 0 && r.json.items.every((n) => n.read));
+r = await call(`/alerts/${alert2}`, { method: 'DELETE', token: alice }); check('borrar alerta -> 204', r.status === 204 && !db.price_alerts.some((a) => a.id === alert2));
+r = await call('/notifications', { token: bob }); check('bob no ve las notificaciones de alice', r.json.items.every((n) => n.kind !== 'alert' && n.kind !== 'follow_call'));
+
+console.log('\n--- Referidos ---');
+r = await call('/referrals/me', { token: alice }); const aliceCode = r.json?.code;
+check('alice obtiene código de referido', r.status === 200 && /^[A-Z0-9]{6,8}$/.test(aliceCode) && r.json.referredCount === 0 && r.json.shareBps === 2500, JSON.stringify(r));
+r = await call('/referrals/me', { token: alice }); check('el código es estable', r.json.code === aliceCode);
+r = await call('/referrals/claim', { method: 'POST', token: alice, body: { code: aliceCode } }); check('usar tu propio código -> 400', r.status === 400);
+r = await call('/referrals/claim', { method: 'POST', token: bob, body: { code: 'NOEXISTE' } }); check('código inexistente -> 404', r.status === 404);
+r = await call('/referrals/claim', { method: 'POST', token: bob, body: { code: aliceCode.toLowerCase() } }); check('bob se une con el código de alice', r.status === 201, JSON.stringify(r));
+r = await call('/referrals/claim', { method: 'POST', token: bob, body: { code: aliceCode } }); check('segundo referidor -> 409', r.status === 409);
+const bobBuy = addSwap({ wallet: BOB_SW, mint: TOK, tokenDelta: 50_000_000_000n, solDelta: -1_005_000_000, fee: 5_000_000, memo: bMemoS });
+r = await call('/trades', { method: 'POST', token: bob, body: { signature: bobBuy, wallet: BOB_SW, mint: TOK } }); check('bob compra 1 SOL (comisión 0.005)', r.status === 201 && r.json.feeLamports === 5_000_000, JSON.stringify(r));
+r = await call('/referrals/me', { token: alice }); check('alice gana 25% de la comisión de bob (0.00125 SOL)', r.json.referredCount === 1 && Math.abs(r.json.feesGeneratedSol - 0.005) < 1e-12 && Math.abs(r.json.earnedSol - 0.00125) < 1e-12, JSON.stringify(r.json));
+r = await call('/referrals/me', { token: bob }); check('bob figura con referidor', r.json.hasReferrer === true);
+r = await call('/notifications', { token: alice }); check('alice recibe aviso de nuevo referido', r.json.items.some((n) => n.kind === 'referral'));
+r = await call('/admin/overview', { token: adminTok });
+check('admin ve comisiones de swaps (3 swaps, 0.0059 SOL) y lo que debe a referidores', r.status === 200 && r.json.swapFees.count === 3 && Math.abs(r.json.swapFees.sol - 0.0059) < 1e-12 && r.json.referralOwed[0]?.userId === 'did:privy:alice' && Math.abs(r.json.referralOwed[0].sol - 0.00125) < 1e-12, JSON.stringify({ s: r.json?.swapFees, o: r.json?.referralOwed }));
+
 if (B2) {
   console.log('\n--- Sin TREASURY_WALLET ---');
   const call2nd = async (path, o = {}) => { const rr = await fetch(`${B2}/api${path}`, { method: o.method ?? 'GET', headers: { ...(o.token ? { authorization: `Bearer ${o.token}` } : {}), 'content-type': 'application/json' }, body: o.body ? JSON.stringify(o.body) : undefined }); return { status: rr.status, json: await rr.json().catch(() => null) }; };
   r = await call2nd('/fees'); check('sin tesorería: configured=false y treasury=null', r.status === 200 && r.json.configured === false && r.json.treasury === null, JSON.stringify(r));
   r = await call2nd('/fees/intent', { method: 'POST', token: alice, body: { kind: 'verification', target: 'account' } }); check('sin tesorería: intent -> 503', r.status === 503, JSON.stringify(r));
+  r = await call2nd('/swap/config'); check('sin tesorería: swaps sin comisión (modo none)', r.json.feeMode === 'none' && r.json.feeBps === 0, JSON.stringify(r.json));
+  r = await call2nd('/swap/quote', { method: 'POST', body: { mint: TOK, side: 'buy', amount: '100000000' } }); check('sin tesorería: cotización con comisión 0', r.status === 200 && r.json.feeLamports === '0', JSON.stringify(r));
   r = await call2nd('/verification-requests', { method: 'POST', token: alice, body: { target: 'account', wallet: aliceW, signature: b58(64) } }); check('sin tesorería: pagar -> 503', r.status === 503);
 }
 console.log(failed ? `\n${failed} FALLOS` : '\nTODO OK');
