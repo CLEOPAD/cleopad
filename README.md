@@ -200,7 +200,7 @@ Cada token se muestra con su logo redondo (`src/components/coin.tsx`): símbolo 
 
 Desde el 1 de diciembre de 2026, CLEOPAD usa la API pública de CoinGecko (y su API on-chain, GeckoTerminal) para estas funciones, sin clave en el plan demo:
 
-* **Gráfico de velas** (5m / 1h / 1d) en el detalle de cada token: `GET https://api.geckoterminal.com/api/v2/networks/solana/pools/{pool}/ohlcv/{minute|hour|day}`. Si el par no está en GeckoTerminal o el datacenter recibe 403/429, se usa el respaldo `https://api.coingecko.com/api/v3/coins/{id}/ohlc` o `/coins/solana/contract/{mint}/market_chart`. Los lanzamientos de CLEOPAD que aún no tienen datos externos caen a las operaciones registradas en la app.
+* **Gráfico de velas** (5m / 1h / 1d) en el detalle de cada token: `GET https://api.geckoterminal.com/api/v2/networks/solana/pools/{pool}/ohlcv/{minute|hour|day}`. El proxy del servidor reintenta con `https://api.coingecko.com/api/v3/coins/{id}/ohlc` o `/coins/solana/contract/{mint}/market_chart`. Si Cloudflare recibe 429 (IP compartida, sin clave), la app pide las mismas APIs desde el navegador (CORS `*`). Los lanzamientos de CLEOPAD que aún no tienen datos externos caen a las operaciones registradas en la app.
 * **Activos principales verificados** (SOL, USDC, USDT, wBTC, cbBTC, wETH, JUP, BONK, WIF, JTO, PYTH, RAY, mSOL, jitoSOL, …): la insignia aparece en cards, búsqueda y detalle. Buscar `BTC` o `ETH` prioriza los wrapped de Solana. Precios (`/simple/price`) y logos (`/coins/{id}`) salen de CoinGecko.
 * La interfaz muestra la atribución «Datos por CoinGecko» junto al gráfico y en el detalle de un major.
 

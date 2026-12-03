@@ -1,13 +1,19 @@
 // Cliente de la API v3: gráfico de velas, perfil compartido (avatar) y equipo (moderadores).
 import { useQuery } from '@tanstack/react-query';
 import { request, fetchProfile, type MarketToken, type StaffMember, type UserProfile } from '@/lib/api';
+import { fetchCandlesClient, type Candle, type Frame } from '@/lib/chart-client';
 
-export type Candle = { t: number; o: number; h: number; l: number; c: number; v: number };
-export type Frame = '5m' | '1h' | '1d';
+export type { Candle, Frame };
 export const useChart = (mint: string | null, pair: string | null, tf: Frame) =>
   useQuery({
     queryKey: ['chart', mint, pair, tf],
-    queryFn: () => request<{ candles: Candle[] }>(`/tokens/${mint}/chart?${pair ? `pair=${pair}&` : ''}tf=${tf}`),
+    queryFn: async () => {
+      try {
+        const data = await request<{ candles: Candle[] }>(`/tokens/${mint}/chart?${pair ? `pair=${pair}&` : ''}tf=${tf}`);
+        if ((data.candles?.length ?? 0) >= 2) return data;
+      } catch { /* el proxy en Cloudflare a veces recibe 429; se pide directo a CoinGecko */ }
+      return { candles: mint ? await fetchCandlesClient(mint, pair, tf) : [] };
+    },
     enabled: Boolean(mint),
     staleTime: 20_000,
     refetchInterval: 30_000,
