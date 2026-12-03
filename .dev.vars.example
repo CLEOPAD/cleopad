@@ -2,10 +2,13 @@
 SUPABASE_URL=https://TU-PROYECTO.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=
 
-# --- Admin único (comprobado solo en el servidor) ---
-ADMIN_PRIVY_IDS=did:privy:TU_ID
-# ADMIN_WALLETS=TU_WALLET_SOLANA      # requiere PRIVY_APP_SECRET
-# PRIVY_APP_SECRET=
+# --- Privy (app nueva) ---
+PRIVY_APP_ID=cmx6xq67b00bv0ijs1oct4w30
+# --- Admin (comprobado solo en el servidor) ---
+ADMIN_EMAILS=sofiamari420@gmail.com
+# ADMIN_PRIVY_IDS=did:privy:TU_ID     # opcional, cuando ya hayas iniciado sesión
+# ADMIN_WALLETS=TU_WALLET_SOLANA      # extra; la tesorería ya cuenta sola
+# PRIVY_APP_SECRET=                   # dashboard de Privy → App settings; para confirmar email/wallet vía API
 # --- Comisiones en SOL ---
 TREASURY_WALLET=BCxX3UFEFhyjSgsWAsw5uBmsKEmPQWFxvxs9bpJqmc6p
 # FEE_VERIFICATION_SOL=0.1

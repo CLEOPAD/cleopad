@@ -15,7 +15,7 @@ const queryClient = new QueryClient({
 createRoot(document.getElementById('root')!).render(
   <ErrorBoundary>
     <PrivyProvider
-      appId="cmun0nkpw00640cjwdvfbdbn0"
+      appId={import.meta.env.VITE_PRIVY_APP_ID || "cmx6xq67b00bv0ijs1oct4w30"}
       config={{
         loginMethods: ['twitter', 'email'],
         embeddedWallets: {

@@ -7,9 +7,9 @@ import { getBase58Decoder, getAddressDecoder, getAddressEncoder, getTransactionD
 
 const { publicKey, privateKey } = await generateKeyPair('ES256');
 const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'ES256', use: 'sig' };
-const APP = 'cmun0nkpw00640cjwdvfbdbn0';
-const sign = (sub, { aud = APP, iss = 'privy.io', exp = '1h' } = {}) =>
-  new SignJWT({}).setProtectedHeader({ alg: 'ES256', kid: 'k1' }).setSubject(sub).setIssuer(iss).setAudience(aud).setIssuedAt().setExpirationTime(exp).sign(privateKey);
+const APP = 'cmx6xq67b00bv0ijs1oct4w30';
+const sign = (sub, { aud = APP, iss = 'privy.io', exp = '1h', ...claims } = {}) =>
+  new SignJWT(claims).setProtectedHeader({ alg: 'ES256', kid: 'k1' }).setSubject(sub).setIssuer(iss).setAudience(aud).setIssuedAt().setExpirationTime(exp).sign(privateKey);
 
 import { createHash, randomBytes } from 'node:crypto';
 
@@ -35,6 +35,7 @@ const db = Object.fromEntries(Object.keys(TABLES).map((t) => [t, []]));
 let nextId = 1;
 const txs = new Map(); // firma -> resultado de getTransaction (simulado)
 const PRIVY_WALLETS = {}; // did -> wallets vinculadas (API REST de Privy simulada)
+const PRIVY_EMAILS = {}; // did -> emails vinculados
 const rpcLog = [];
 const SOL = 'So11111111111111111111111111111111111111112';
 const ACCOUNTS = {}; // getAccountInfo / getMultipleAccounts simulados
@@ -108,7 +109,10 @@ const mock = http.createServer(async (req, res) => {
     const expected = `Basic ${Buffer.from(`${APP}:testsecret`).toString('base64')}`;
     if (req.headers.authorization !== expected) return send(401, {});
     const did = decodeURIComponent(url.pathname.split('/').pop());
-    return send(200, { id: did, linked_accounts: (PRIVY_WALLETS[did] ?? []).map((address) => ({ type: 'wallet', address, chain_type: 'solana' })) });
+    return send(200, { id: did, linked_accounts: [
+      ...(PRIVY_WALLETS[did] ?? []).map((address) => ({ type: 'wallet', address, chain_type: 'solana' })),
+      ...(PRIVY_EMAILS[did] ?? []).map((address) => ({ type: 'email', address })),
+    ] });
   }
   if (req.headers.apikey !== 'testkey') return send(401, { message: 'bad key' });
   if (url.pathname.startsWith('/storage/v1/object/avatars/')) return send(200, { Key: 'ok', bytes: raw.length });
@@ -230,8 +234,18 @@ r = await call('/me/role'); check('role anónimo -> guest', r.status === 200 && 
 r = await call('/me/role', { token: alice }); check('role alice -> user, no admin', r.json.role === 'user' && r.json.isAdmin === false);
 r = await call('/me/role', { token: adminTok }); check('admin por ADMIN_PRIVY_IDS -> admin', r.json.role === 'admin' && r.json.isAdmin === true, JSON.stringify(r));
 r = await call('/me/role', { token: walletAdminTok }); check('admin por ADMIN_WALLETS (wallet vinculada en Privy) -> admin', r.json.isAdmin === true, JSON.stringify(r));
-await call('/profile', { method: 'PUT', token: eveTok, body: { wallet_address: ADMIN_WALLET, username: 'eve', bio: '', avatar_url: null } });
-r = await call('/me/role', { token: eveTok }); check('suplantar la wallet del admin en el perfil NO da rol admin', r.json.isAdmin === false, JSON.stringify(r));
+PRIVY_WALLETS['did:privy:treasurer'] = [TREASURY];
+r = await call('/me/role', { token: await sign('did:privy:treasurer') }); check('admin por wallet de tesorería (API de Privy)', r.json.isAdmin === true, JSON.stringify(r));
+r = await call('/me/role', { token: await sign('did:privy:tesoreria-jwt', { linked_accounts: [{ type: 'wallet', address: TREASURY, chain_type: 'solana' }] }) });
+check('admin por tesorería en el token de identidad (sin usar la API)', r.json.isAdmin === true, JSON.stringify(r));
+PRIVY_EMAILS['did:privy:sofia'] = ['sofiamari420@gmail.com'];
+r = await call('/me/role', { token: await sign('did:privy:sofia') }); check('admin por ADMIN_EMAILS (API de Privy)', r.json.isAdmin === true, JSON.stringify(r));
+r = await call('/me/role', { token: await sign('did:privy:sofia-jwt', { linked_accounts: [{ type: 'google_oauth', email: 'SofiaMari420@gmail.com' }] }) });
+check('admin por email en el token de identidad (Google, mayúsculas)', r.json.isAdmin === true, JSON.stringify(r));
+r = await call('/me/role', { token: await sign('did:privy:otro-mail', { linked_accounts: [{ type: 'email', address: 'otro@gmail.com' }] }) });
+check('un email que no está en ADMIN_EMAILS no es admin', r.json.isAdmin === false);
+await call('/profile', { method: 'PUT', token: eveTok, body: { wallet_address: TREASURY, username: 'eve', bio: '', avatar_url: null } });
+r = await call('/me/role', { token: eveTok }); check('suplantar la tesorería en el perfil NO da rol admin', r.json.isAdmin === false, JSON.stringify(r));
 r = await call('/me/role', { token: await sign('did:privy:admin', { aud: 'other' }) }); check('token admin con audience falsa -> guest', r.json.role === 'guest');
 r = await call('/admin/overview'); check('admin/overview sin token -> 401', r.status === 401);
 r = await call('/admin/overview', { token: alice }); check('admin/overview como usuario normal -> 403', r.status === 403, JSON.stringify(r));

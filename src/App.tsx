@@ -658,8 +658,11 @@ function Profile({ notify, userId }: { notify: (message: string) => void; userId
 function AppShell() {
   const [tab, setTab] = useState<Tab>('explorar');
   const [notice, setNotice] = useState<string | null>(null);
-  const { getAccessToken, user, authenticated } = usePrivy();
+  const { getAccessToken, getIdentityToken, user, authenticated } = usePrivy() as ReturnType<typeof usePrivy> & { getIdentityToken?: () => Promise<string | null> };
   const userId = authenticated ? user?.id ?? null : null;
+  // Preferimos el token de identidad (trae wallets y emails) y caemos al access token.
+  const tokenRef = useRef({ getAccessToken, getIdentityToken });
+  tokenRef.current = { getAccessToken, getIdentityToken };
   const [payRequest, setPayRequest] = useState<PayRequest | null>(null);
   const [sheetToken, setSheetToken] = useState<MarketToken | null>(null);
   const roleQuery = useRole(userId, authenticated);
@@ -673,8 +676,17 @@ function AppShell() {
     window.setTimeout(() => setNotice((current) => current === message ? null : current), 2600);
   };
 
-  setAuthTokenGetter(getAccessToken);
-  useEffect(() => () => setAuthTokenGetter(null), [getAccessToken]);
+  useEffect(() => {
+    const getter = async () => {
+      try {
+        const identity = await tokenRef.current.getIdentityToken?.();
+        if (identity) return identity;
+      } catch { /* el dashboard de Privy puede no tener tokens de identidad activados */ }
+      return tokenRef.current.getAccessToken();
+    };
+    setAuthTokenGetter(getter);
+    return () => setAuthTokenGetter(null);
+  }, []);
 
   let page;
   if (tab === 'lanzar') page = <Launch notify={notify} userId={userId} authenticated={authenticated} />;

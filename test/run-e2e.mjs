@@ -28,6 +28,8 @@ const common = {
   SOLANA_RPC_STRICT: '1',
   ADMIN_PRIVY_IDS: 'did:privy:admin',
   ADMIN_WALLETS: ADMIN_WALLET,
+  ADMIN_EMAILS: 'sofiamari420@gmail.com',
+  PRIVY_APP_ID: 'cmx6xq67b00bv0ijs1oct4w30',
   JUPITER_API_URL: 'http://127.0.0.1:9999/jup',
   DEXSCREENER_API_URL: 'http://127.0.0.1:9999/dex',
 };

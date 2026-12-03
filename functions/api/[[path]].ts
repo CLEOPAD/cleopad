@@ -258,7 +258,7 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
   // ---- Rol del usuario (el admin se decide solo aquí, en el servidor) ----
   if (a === 'me' && b === 'role' && method === 'GET') {
     const userId = await verifyPrivyUser(request, env, false);
-    const isAdmin = await isAdminUser(userId, env);
+    const isAdmin = await isAdminUser(userId, env, request);
     let verified = false;
     if (userId && env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
       try {
@@ -425,7 +425,7 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
   // ======================= Admin (todo exige rol admin verificado en el servidor) =======================
   if (a === 'admin') {
     const adminId = await verifyPrivyUser(request, env, true);
-    if (!(await isAdminUser(adminId, env))) throw new HttpError(403, 'Solo el administrador puede hacer esto.');
+    if (!(await isAdminUser(adminId, env, request))) throw new HttpError(403, 'Solo el administrador puede hacer esto.');
     const db = new Supabase(env);
 
     const setUserVerified = async (privyId: string, wallet: string | null, verified: boolean) => {

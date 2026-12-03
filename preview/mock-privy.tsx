@@ -10,6 +10,7 @@ export function PrivyProvider({ children }: { children: ReactNode; appId?: strin
 
 // Referencias estables, como en Privy real (la app registra getAccessToken en un efecto).
 const getAccessToken = async () => 'mock-token';
+const getIdentityToken = async () => null;
 const noop = () => undefined;
 const noopAsync = async () => undefined;
 const USER = {
@@ -21,5 +22,5 @@ const USER = {
 };
 
 export function usePrivy() {
-  return { ready: true, authenticated: true, user: USER, login: noop, logout: noopAsync, getAccessToken };
+  return { ready: true, authenticated: true, user: USER, login: noop, logout: noopAsync, getAccessToken, getIdentityToken };
 }

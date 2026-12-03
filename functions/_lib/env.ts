@@ -15,9 +15,11 @@ export interface Env {
   // ---- Admin único (se comprueba SOLO en el servidor) ----
   /** Ids de usuario de Privy con rol admin, separados por comas (did:privy:...). */
   ADMIN_PRIVY_IDS?: string;
-  /** Wallets Solana admin, separadas por comas. Requiere PRIVY_APP_SECRET para comprobar que la wallet pertenece al usuario. */
+  /** Emails admin, separados por comas. Se comparan con los emails vinculados en Privy (no con lo que escriba el cliente). */
+  ADMIN_EMAILS?: string;
+  /** Wallets Solana admin extra, separadas por comas (la tesorería ya cuenta sola). Requiere token de identidad o PRIVY_APP_SECRET. */
   ADMIN_WALLETS?: string;
-  /** Secret: app secret de Privy (dashboard → Settings → Basics). Solo se usa para ADMIN_WALLETS / wallets vinculadas. */
+  /** Secret: app secret de Privy (dashboard → Settings → Basics). Hace falta para confirmar email/wallet vía API si el JWT no trae las cuentas vinculadas. */
   PRIVY_APP_SECRET?: string;
   /** Opcional (solo pruebas locales): base de la API REST de Privy. */
   PRIVY_API_URL?: string;
@@ -60,7 +62,7 @@ export interface Env {
   DEXSCREENER_API_URL?: string;
 }
 
-export const DEFAULT_PRIVY_APP_ID = 'cmun0nkpw00640cjwdvfbdbn0';
+export const DEFAULT_PRIVY_APP_ID = 'cmx6xq67b00bv0ijs1oct4w30';
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) {

@@ -37,7 +37,7 @@ npm run pages:dev                # http://127.0.0.1:8788  (frontend + /api)
 1. **Supabase**: SQL Editor → pegar y ejecutar, en orden, `001_cleopad.sql` … `004_payouts.sql` (todas idempotentes).
 2. **Cloudflare Pages**: conectar el repo (build `npm run build`, salida `dist`) o `npm run pages:deploy`.
    Variables: `SUPABASE_URL`; secreto `SUPABASE_SERVICE_ROLE_KEY`. Opcional: `SOLANA_RPC_URL` (Helius gratis).
-3. **Privy dashboard**: añadir el dominio `https://<proyecto>.pages.dev` (y el propio si lo hay) en *Allowed origins*.
+3. **Privy dashboard** (app `cmx6xq67b00bv0ijs1oct4w30`): añadir el dominio `https://<proyecto>.pages.dev` (y el propio si lo hay) en *Allowed origins*. Opcional: activar identity tokens y guardar `PRIVY_APP_SECRET` en Cloudflare (para el admin automático por email/tesorería).
 
 ## Lanzar = borrador (y qué haría falta para una curva de bonding real)
 
@@ -55,12 +55,16 @@ Un lanzamiento real con curva de bonding necesitaría:
 
 ## Admin único y verificados
 
-El rol de admin se decide **solo en el servidor**, con el JWT de Privy ya verificado (el navegador nunca lo decide):
+El rol de admin se decide **solo en el servidor**, con el JWT de Privy ya verificado (el navegador nunca lo decide). App id: `cmx6xq67b00bv0ijs1oct4w30`.
 
-* `ADMIN_PRIVY_IDS` – ids de usuario de Privy (`did:privy:...`) separados por comas. Es lo más simple: inicia sesión y consulta
-  `GET /api/me/role`, o míralo en Privy dashboard → Users.
-* `ADMIN_WALLETS` – wallets Solana admin separadas por comas. **Requiere el secreto `PRIVY_APP_SECRET`**: el servidor consulta a
-  Privy qué wallets están vinculadas al usuario (la wallet del perfil la escribe el cliente y no es de fiar; sin el secreto, `ADMIN_WALLETS` no concede nada).
+Al iniciar sesión, eres admin automáticamente si se cumple **una** de estas (las cuentas se leen del token de identidad o de la API de Privy, nunca de lo que el cliente ponga en el perfil):
+
+* tu email vinculado está en `ADMIN_EMAILS` (por defecto `sofiamari420@gmail.com`, en `wrangler.toml`);
+* una wallet Solana vinculada (embebida o externa) es la tesorería `TREASURY_WALLET`;
+* tu id está en `ADMIN_PRIVY_IDS` (`did:privy:...`, opcional: no hace falta si aún no has iniciado sesión);
+* una wallet vinculada está en `ADMIN_WALLETS` (lista extra, opcional).
+
+**`PRIVY_APP_SECRET`**: hace falta para confirmar email o wallet si el cliente envía un access token normal (sin `linked_accounts`). El frontend prefiere el *identity token* de Privy, que sí las trae y no requiere el secreto, pero hay que activar "Use identity tokens" en el dashboard de Privy. Lo práctico al publicar: poner el app secret (dashboard de Privy → App settings → Secret) como secreto de Cloudflare Pages y del Worker de cron. Sin secreto y sin token de identidad, solo aplica `ADMIN_PRIVY_IDS`.
 
 `GET /api/me/role` → `{ role: 'admin' | 'user' | 'guest', isAdmin, userId, verified }`. Todo `/api/admin/*` responde 403 a quien no sea admin.
 
