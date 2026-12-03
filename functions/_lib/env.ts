@@ -9,6 +9,28 @@ export interface Env {
   SOLANA_RPC_URL?: string;
   /** Opcional (solo pruebas locales): JWKS alternativo. */
   PRIVY_JWKS_URL?: string;
+  /** Opcional: si es "1", solo se usa SOLANA_RPC_URL (sin RPC públicos de respaldo). */
+  SOLANA_RPC_STRICT?: string;
+
+  // ---- Admin único (se comprueba SOLO en el servidor) ----
+  /** Ids de usuario de Privy con rol admin, separados por comas (did:privy:...). */
+  ADMIN_PRIVY_IDS?: string;
+  /** Wallets Solana admin, separadas por comas. Requiere PRIVY_APP_SECRET para comprobar que la wallet pertenece al usuario. */
+  ADMIN_WALLETS?: string;
+  /** Secret: app secret de Privy (dashboard → Settings → Basics). Solo se usa para ADMIN_WALLETS / wallets vinculadas. */
+  PRIVY_APP_SECRET?: string;
+  /** Opcional (solo pruebas locales): base de la API REST de Privy. */
+  PRIVY_API_URL?: string;
+
+  // ---- Comisiones en SOL ----
+  /** Wallet Solana que recibe las comisiones. Sin ella, las comisiones aparecen como "no configurado". */
+  TREASURY_WALLET?: string;
+  /** SOL por solicitud de verificación (token o cuenta). Por defecto 0.1. */
+  FEE_VERIFICATION_SOL?: string;
+  /** SOL por enviar un borrador de lanzamiento. Por defecto 0.05. */
+  FEE_LAUNCH_SOL?: string;
+  /** SOL por destacar (boost) una call. Por defecto 0.02. */
+  FEE_BOOST_SOL?: string;
 }
 
 export const DEFAULT_PRIVY_APP_ID = 'cmun0nkpw00640cjwdvfbdbn0';

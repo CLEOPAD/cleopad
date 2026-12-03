@@ -26,6 +26,7 @@ export type Call = {
   createdAt: string;
   likeCount: number;
   isLiked: boolean;
+  boosted?: boolean;
 };
 
 export type CreateCallBody = {
@@ -45,6 +46,7 @@ export type LaunchDraft = {
   description: string;
   logo: string | null;
   createdAt: string;
+  submittedAt?: string | null;
 };
 
 export type CreateLaunchDraftBody = { name: string; symbol: string; description: string; logo?: string | null };
@@ -196,3 +198,134 @@ export async function saveProfile(profile: UserProfile): Promise<UserProfile> {
 export async function uploadAvatar(file: File): Promise<{ url: string }> {
   return request<{ url: string }>('/profile/avatar', { method: 'POST', body: file, headers: { 'Content-Type': file.type } }, 'required');
 }
+
+// ───────── Rol, verificados, comisiones y admin ─────────
+export type FeeKind = 'verification' | 'launch' | 'boost';
+export type Role = { role: 'admin' | 'user' | 'guest'; isAdmin: boolean; userId: string | null; verified: boolean };
+export type FeeConfig = {
+  configured: boolean;
+  treasury: string | null;
+  fees: Record<FeeKind, { lamports: number; sol: number }>;
+};
+export type FeeIntent = {
+  kind: FeeKind;
+  ref: string;
+  treasury: string;
+  lamports: number;
+  sol: number;
+  memo: string;
+  blockhash: string;
+  lastValidBlockHeight: number;
+};
+export type VerificationRequest = {
+  id: number;
+  userId: string;
+  kind: 'token' | 'account';
+  mint: string | null;
+  wallet: string | null;
+  note: string | null;
+  status: 'pending' | 'approved' | 'rejected';
+  resolutionNote: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+};
+export type MyVerificationRequest = Pick<VerificationRequest, 'id' | 'kind' | 'mint' | 'status' | 'resolutionNote' | 'createdAt'>;
+export type FeePayment = {
+  id: number;
+  signature: string;
+  userId: string;
+  wallet: string;
+  kind: FeeKind;
+  ref: string;
+  lamports: number;
+  sol: number;
+  applied: boolean;
+  createdAt: string;
+};
+export type AdminOverview = {
+  verifiedTokens: { mint: string; note: string | null; createdAt: string }[];
+  verifiedUsers: { userId: string; username: string | null; wallet: string | null }[];
+  pending: VerificationRequest[];
+  resolved: VerificationRequest[];
+  payments: FeePayment[];
+  totals: { count: number; lamports: number; sol: number; byKind: Record<string, { count: number; lamports: number }> };
+};
+
+export const getRoleQueryKey = () => ['me', 'role'] as const;
+export const getFeesQueryKey = () => ['fees'] as const;
+export const getAdminOverviewQueryKey = () => ['admin', 'overview'] as const;
+export const getMyRequestsQueryKey = () => ['verification-requests', 'mine'] as const;
+
+export function useRole(userKey: string | null, enabled = true) {
+  return useQuery<Role, Error>({
+    queryKey: [...getRoleQueryKey(), userKey ?? 'guest'],
+    queryFn: () => request<Role>('/me/role', {}, 'optional'),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
+export function useFees() {
+  return useQuery<FeeConfig, Error>({ queryKey: getFeesQueryKey(), queryFn: () => request<FeeConfig>('/fees'), staleTime: 60_000 });
+}
+
+/** Mints verificados (público). Si falla (p. ej. migración 002 sin aplicar) la UI simplemente no muestra insignias. */
+export function useVerifiedTokens() {
+  return useQuery<Set<string>, Error>({
+    queryKey: ['verified', 'tokens'],
+    queryFn: async () => new Set((await request<{ mints: string[] }>('/verified/tokens')).mints),
+    staleTime: 30_000,
+    retry: 0,
+  });
+}
+
+export function useVerifiedUsers() {
+  return useQuery<{ ids: Set<string>; admins: Set<string> }, Error>({
+    queryKey: ['verified', 'users'],
+    queryFn: async () => {
+      const data = await request<{ ids: string[]; admins: string[] }>('/verified/users');
+      return { ids: new Set(data.ids), admins: new Set(data.admins) };
+    },
+    staleTime: 30_000,
+    retry: 0,
+  });
+}
+
+export const fetchFeeIntent = (body: Record<string, unknown>) =>
+  request<FeeIntent>('/fees/intent', { method: 'POST', body: JSON.stringify(body) }, 'required');
+
+export const submitVerificationRequest = (body: Record<string, unknown>) =>
+  request<{ id: number; status: string }>('/verification-requests', { method: 'POST', body: JSON.stringify(body) }, 'required');
+
+export const submitLaunchDraft = (draftId: number, body: Record<string, unknown>) =>
+  request<{ id: number; submittedAt: string }>(`/launch-drafts/${draftId}/submit`, { method: 'POST', body: JSON.stringify(body) }, 'required');
+
+export const boostCall = (callId: number, body: Record<string, unknown>) =>
+  request<{ callId: number; boostedUntil: string }>(`/calls/${callId}/boost`, { method: 'POST', body: JSON.stringify(body) }, 'required');
+
+export function useMyVerificationRequests(enabled: boolean, userKey: string | null) {
+  return useQuery<MyVerificationRequest[], Error>({
+    queryKey: [...getMyRequestsQueryKey(), userKey ?? 'guest'],
+    queryFn: () => request<MyVerificationRequest[]>('/verification-requests', {}, 'required'),
+    enabled,
+    staleTime: 20_000,
+  });
+}
+
+export function useAdminOverview(enabled: boolean) {
+  return useQuery<AdminOverview, Error>({
+    queryKey: getAdminOverviewQueryKey(),
+    queryFn: () => request<AdminOverview>('/admin/overview', {}, 'required'),
+    enabled,
+    staleTime: 10_000,
+  });
+}
+
+export const adminSetTokenVerified = (mint: string, verified: boolean, note?: string) =>
+  request<{ mint: string; verified: boolean }>('/admin/tokens', { method: 'POST', body: JSON.stringify({ mint, verified, note }) }, 'required');
+
+export const adminSetUserVerified = (query: string, verified: boolean) =>
+  request<{ userId: string; verified: boolean }>('/admin/users', { method: 'POST', body: JSON.stringify({ query, verified }) }, 'required');
+
+export const adminResolveRequest = (id: number, action: 'approve' | 'reject', note?: string) =>
+  request<{ id: number; status: string }>(`/admin/requests/${id}/${action}`, { method: 'POST', body: JSON.stringify({ note }) }, 'required');

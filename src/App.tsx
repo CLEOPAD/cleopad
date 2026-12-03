@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent 
 import {
   ArrowUpRight,
   BarChart3,
+  BadgeCheck,
+  Coins,
+  Crown,
+  Pin,
   Check,
   ChevronRight,
   CircleDollarSign,
@@ -47,6 +51,15 @@ import {
   type Call,
   type LaunchDraft,
   type MarketToken,
+  boostCall,
+  getMyRequestsQueryKey,
+  submitLaunchDraft,
+  submitVerificationRequest,
+  useFees,
+  useMyVerificationRequests,
+  useRole,
+  useVerifiedTokens,
+  useVerifiedUsers,
   fetchProfile,
   saveProfile as saveProfileRequest,
   uploadAvatar as uploadAvatarRequest,
@@ -55,6 +68,11 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { Route, Switch, Router as WouterRouter } from 'wouter';
 import NotFound from '@/pages/not-found';
+import { AppProvider, feeLabel, useApp } from '@/lib/app-context';
+import { FounderBadge, VerifiedBadge } from '@/components/verified';
+import { PayDialog, type PayRequest } from '@/components/pay-dialog';
+import { TokenSheet } from '@/components/token-sheet';
+import { AdminPanel } from '@/components/admin-panel';
 
 type Tab = 'explorar' | 'lanzar' | 'calls' | 'live' | 'perfil';
 type CallsFilter = 'all' | 'new' | 'saved';
@@ -155,6 +173,8 @@ function TokenCard({ token, saved, busy, onSave, notify }: {
   notify: (message: string) => void;
 }) {
   const positive = token.change24h >= 0;
+  const { verifiedTokens, openToken } = useApp();
+  const verified = verifiedTokens.has(token.address);
   const share = async () => {
     try {
       await navigator.clipboard.writeText(token.address);
@@ -164,11 +184,11 @@ function TokenCard({ token, saved, busy, onSave, notify }: {
     }
   };
 
-  return <article className="animate-fade-up rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4 transition hover:border-zinc-700" data-testid={`card-token-${token.address}`}>
+  return <article className={`animate-fade-up rounded-2xl border bg-zinc-900/70 p-4 transition hover:border-zinc-700 ${verified ? 'border-sky-300/30' : 'border-zinc-800'}`} data-testid={`card-token-${token.address}`}>
     <div className="flex items-start justify-between gap-3">
       <div className="flex min-w-0 items-center gap-3">
         {token.imageUrl ? <img src={token.imageUrl} alt="" className="size-11 shrink-0 rounded-xl object-cover" loading="lazy" /> : <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-lime-300/15 text-lg font-black text-lime-300">{token.symbol.slice(0, 1).toUpperCase()}</div>}
-        <div className="min-w-0"><div className="flex items-center gap-1.5"><h3 className="max-w-[155px] truncate font-mono text-sm font-medium text-zinc-100">${token.symbol}</h3><span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-zinc-500">Solana</span></div><p className="mt-0.5 truncate text-xs text-zinc-500">{token.name}</p></div>
+        <div className="min-w-0"><div className="flex items-center gap-1.5"><h3 className="max-w-[130px] truncate font-mono text-sm font-medium text-zinc-100">${token.symbol}</h3>{verified && <VerifiedBadge size={15} />}<span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-zinc-500">Solana</span></div><p className="mt-0.5 truncate text-xs text-zinc-500">{token.name}</p></div>
       </div>
       <button onClick={onSave} disabled={busy} className={`grid size-8 shrink-0 place-items-center rounded-lg transition disabled:opacity-50 ${saved ? 'bg-lime-300 text-zinc-950' : 'text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200'}`} data-testid={`button-save-token-${token.address}`} aria-label={saved ? 'Quitar de guardados' : 'Guardar token'}><Heart size={15} fill={saved ? 'currentColor' : 'none'} /></button>
     </div>
@@ -177,7 +197,7 @@ function TokenCard({ token, saved, busy, onSave, notify }: {
       <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Volumen 24h</p><p className="mt-1 font-mono text-xs text-zinc-200">{formatUsd(token.volume24h)}</p></div>
       <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Liquidez</p><p className="mt-1 font-mono text-xs text-zinc-200">{formatUsd(token.liquidityUsd)}</p></div>
       <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Market cap / FDV</p><p className="mt-1 font-mono text-xs text-zinc-200">{formatUsd(token.marketCap)}</p></div>
-      <div className="flex items-end justify-end gap-3"><button onClick={() => void share()} className="flex items-center gap-1 text-[10px] font-semibold text-zinc-500 hover:text-zinc-200" aria-label="Copiar dirección"><Send size={12} /> Copiar</button><a href={`https://dexscreener.com/solana/${encodeURIComponent(token.pairAddress)}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-[10px] font-semibold text-lime-300 hover:text-lime-200">Ver <ArrowUpRight size={12} /></a></div>
+      <div className="flex items-end justify-end gap-3"><button onClick={() => openToken(token)} className="flex items-center gap-1 text-[10px] font-semibold text-zinc-400 hover:text-zinc-100" data-testid={`button-detail-${token.address}`}>Detalle</button><button onClick={() => void share()} className="flex items-center gap-1 text-[10px] font-semibold text-zinc-500 hover:text-zinc-200" aria-label="Copiar dirección"><Send size={12} /> Copiar</button><a href={`https://dexscreener.com/solana/${encodeURIComponent(token.pairAddress)}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-[10px] font-semibold text-lime-300 hover:text-lime-200">Ver <ArrowUpRight size={12} /></a></div>
     </div>
   </article>;
 }
@@ -257,6 +277,7 @@ function Live({ notify, userId, authenticated }: { notify: (message: string) => 
 
 function Calls({ notify, userId, authenticated }: { notify: (message: string) => void; userId: string | null; authenticated: boolean }) {
   const { user, login } = usePrivy();
+  const { verifiedUsers, adminIds, fees, requestPay, wallet: myWallet } = useApp();
   const queryClient = useQueryClient();
   const callsQuery = useGetCalls({ query: { refetchInterval: 30_000, staleTime: 10_000, queryKey: [...getGetCallsQueryKey(), userId ?? 'guest'] } });
   const savedQuery = useGetSavedTokens({ query: { enabled: authenticated, staleTime: 20_000, queryKey: [...getGetSavedTokensQueryKey(), userId ?? 'guest'] } });
@@ -352,20 +373,23 @@ function Calls({ notify, userId, authenticated }: { notify: (message: string) =>
     {filter === 'saved' && <p className="text-[10px] text-zinc-600">Muestra calls asociadas a tokens que tienes guardados.</p>}
     {callsQuery.isLoading ? <MarketSkeleton /> : callsQuery.error ? <MarketError retry={() => void callsQuery.refetch()} message={readableError(callsQuery.error, 'No se pudieron cargar las calls')} /> : visibleCalls.length === 0 ? <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6 text-center" data-testid="calls-empty"><MessageCircle className="mx-auto text-zinc-700" size={23} /><p className="mt-3 text-sm font-semibold text-zinc-300">{filter === 'all' ? 'Sé el primero en publicar' : filter === 'new' ? 'No hay calls nuevas en las últimas 24 horas' : 'Aún no hay calls de tus tokens guardados'}</p><p className="mt-1 text-xs text-zinc-600">{filter === 'all' ? 'Comparte una tesis real con la comunidad.' : 'Prueba otro filtro o guarda un token desde Explorar.'}</p></div> : <div className="space-y-3">{visibleCalls.map((call) => <article key={call.id} className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4" data-testid={`card-call-${call.id}`}>
       <div className="flex items-start gap-3"><div className="grid size-9 shrink-0 place-items-center rounded-full border border-zinc-700 bg-zinc-800 text-zinc-400"><UserRound size={16} /></div><div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2"><p className="max-w-[180px] truncate text-sm font-bold text-zinc-100">{call.authorHandle}</p><span className="size-1 rounded-full bg-zinc-700" /><p className="text-[10px] text-zinc-600">{new Date(call.createdAt).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}</p></div>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="max-w-[150px] truncate text-sm font-bold text-zinc-100">{call.authorHandle}</p>{adminIds.has(call.authorId) ? <FounderBadge compact /> : verifiedUsers.has(call.authorId) && <VerifiedBadge size={15} />}{call.boosted && <span className="inline-flex items-center gap-1 rounded-full bg-lime-300/15 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wider text-lime-300" data-testid={`badge-boosted-${call.id}`}><Pin size={9} /> Destacada</span>}<span className="size-1 rounded-full bg-zinc-700" /><p className="text-[10px] text-zinc-600">{new Date(call.createdAt).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}</p></div>
         <p className="mt-3 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-zinc-300">{call.text}</p>
         {call.tag && <span className="mt-3 inline-flex rounded-md bg-lime-300/10 px-2 py-1 font-mono text-[11px] font-medium text-lime-300">{call.tag}</span>}
         {call.tokenAddress && <p className="mt-2 font-mono text-[10px] text-zinc-600">{shortAddress(call.tokenAddress, 7, 5)}</p>}
-        <div className="mt-4 flex items-center gap-5 text-zinc-600"><button onClick={() => void toggleLike(call)} disabled={busyCall === call.id} className={`flex items-center gap-1.5 text-[11px] disabled:opacity-50 ${call.isLiked ? 'text-lime-300' : 'hover:text-zinc-200'}`} data-testid={`button-like-${call.id}`}><Heart size={15} fill={call.isLiked ? 'currentColor' : 'none'} />{call.likeCount}</button><button onClick={() => void copyCall(call)} className="ml-auto flex items-center gap-1.5 text-[11px] hover:text-zinc-200" data-testid={`button-share-call-${call.id}`}><Copy size={14} />Compartir</button></div>
+        <div className="mt-4 flex items-center gap-4 text-zinc-600"><button onClick={() => void toggleLike(call)} disabled={busyCall === call.id} className={`flex items-center gap-1.5 text-[11px] disabled:opacity-50 ${call.isLiked ? 'text-lime-300' : 'hover:text-zinc-200'}`} data-testid={`button-like-${call.id}`}><Heart size={15} fill={call.isLiked ? 'currentColor' : 'none'} />{call.likeCount}</button>{userId && call.authorId === userId && !call.boosted && <button onClick={() => requestPay({ kind: 'boost', title: 'Destacar call', description: 'Tu call aparece fijada arriba del feed durante 7 días.', intentBody: { kind: 'boost', callId: call.id }, submit: ({ wallet, signature }) => boostCall(call.id, { wallet, signature }), onDone: () => void queryClient.invalidateQueries({ queryKey: getGetCallsQueryKey() }) })} disabled={!fees?.configured} className="flex items-center gap-1.5 whitespace-nowrap text-[11px] font-semibold text-lime-300 disabled:cursor-not-allowed disabled:text-zinc-600" data-testid={`button-boost-${call.id}`}><Pin size={14} /> Destacar · {feeLabel(fees, 'boost')}</button>}<button onClick={() => void copyCall(call)} className="ml-auto flex items-center gap-1.5 text-[11px] hover:text-zinc-200" data-testid={`button-share-call-${call.id}`}><Copy size={14} />Compartir</button></div>
       </div></div>
     </article>)}</div>}
   </section>;
 }
 
 function DraftCard({ draft }: { draft: LaunchDraft }) {
+  const { fees, requestPay } = useApp();
+  const queryClient = useQueryClient();
   return <article className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4" data-testid={`card-draft-${draft.id}`}>
     <div className="flex items-center gap-3">{draft.logo ? <img src={draft.logo} alt="" className="size-12 rounded-xl object-cover" /> : <div className="grid size-12 place-items-center rounded-xl bg-lime-300 text-lg font-black text-zinc-950">{draft.symbol.slice(0, 1)}</div>}<div className="min-w-0"><p className="truncate font-semibold text-zinc-100">{draft.name}</p><p className="font-mono text-xs text-lime-300">${draft.symbol}</p></div><span className="ml-auto rounded-full border border-amber-300/20 bg-amber-300/5 px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-amber-200">Borrador</span></div>
     <p className="mt-3 whitespace-pre-wrap text-xs leading-relaxed text-zinc-500">{draft.description || 'Sin descripción.'}</p><p className="mt-3 text-[10px] text-zinc-600">Guardado {new Date(draft.createdAt).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })}</p>
+    {draft.submittedAt ? <p className="mt-3 flex items-center gap-1.5 rounded-lg bg-lime-300/10 px-3 py-2 text-[11px] font-semibold text-lime-300" data-testid={`draft-submitted-${draft.id}`}><Check size={13} /> Enviado a revisión</p> : <button onClick={() => requestPay({ kind: 'launch', title: 'Enviar a revisión', description: 'Envías este borrador al equipo de CLEOPAD para revisión. Sigue sin crearse ningún token: solo se paga la comisión de envío.', intentBody: { kind: 'launch', draftId: draft.id }, submit: ({ wallet, signature }) => submitLaunchDraft(draft.id, { wallet, signature }), onDone: () => void queryClient.invalidateQueries({ queryKey: getGetLaunchDraftsQueryKey() }) })} disabled={!fees?.configured} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-lime-300/30 py-2.5 text-xs font-bold text-lime-300 disabled:cursor-not-allowed disabled:border-zinc-800 disabled:text-zinc-600" data-testid={`button-submit-draft-${draft.id}`}><Coins size={14} /> Enviar a revisión · {feeLabel(fees, 'launch')}</button>}
   </article>;
 }
 
@@ -457,6 +481,9 @@ function Profile({ notify, userId }: { notify: (message: string) => void; userId
   const wallet = (solanaAccount as { address?: string } | undefined)?.address ?? (user?.wallet?.chainType === 'solana' ? user.wallet.address : undefined);
   const shortWallet = wallet ? `${wallet.slice(0, 5)}...${wallet.slice(-4)}` : undefined;
   const queryClient = useQueryClient();
+  const { isAdmin, role, fees, requestPay } = useApp();
+  const verifiedSelf = Boolean(role?.verified);
+  const myRequests = useMyVerificationRequests(authenticated, userId);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [avatarUrl, setAvatarUrl] = useState('');
   const [username, setUsername] = useState('');
@@ -584,7 +611,7 @@ function Profile({ notify, userId }: { notify: (message: string) => void; userId
 
   const initials = (twitter?.username || email || 'C').slice(0, 2).toUpperCase();
   return <section className="space-y-7 pt-2">
-    <div className="flex items-start justify-between"><div><div className="grid size-16 place-items-center overflow-hidden rounded-2xl bg-lime-300 text-xl font-black text-zinc-950">{profile?.avatar_url ? <img src={profile.avatar_url} alt="Foto de perfil" className="size-full object-cover" /> : initials}</div><p className="mt-4 text-[10px] font-bold uppercase tracking-[0.18em] text-lime-300">Perfil conectado</p><h1 className="mt-2 text-3xl font-black tracking-[-0.05em] text-zinc-100">{profile?.username || twitter?.name || twitter?.username || email || 'Explorador'}</h1><p className="mt-1 text-sm text-zinc-500">{twitter?.username ? `@${twitter.username}` : email}</p></div><button onClick={() => notify('La sesión y los métodos de acceso se administran en Privy')} className="grid size-10 place-items-center rounded-xl border border-zinc-800 text-zinc-400 hover:border-zinc-600 hover:text-zinc-100" data-testid="button-profile-settings" aria-label="Preferencias"><Settings2 size={17} /></button></div>
+    <div className="flex items-start justify-between"><div><div className={`grid size-16 place-items-center overflow-hidden rounded-2xl bg-lime-300 text-xl font-black text-zinc-950 ${isAdmin ? 'ring-[3px] ring-amber-300 ring-offset-[3px] ring-offset-[#0d0d0f] shadow-[0_0_28px_rgba(251,191,36,.45)]' : verifiedSelf ? 'ring-2 ring-sky-300 ring-offset-2 ring-offset-[#0d0d0f]' : ''}`} data-testid="profile-avatar-frame">{profile?.avatar_url ? <img src={profile.avatar_url} alt="Foto de perfil" className="size-full object-cover" /> : initials}</div>{isAdmin ? <div className="mt-4"><FounderBadge /></div> : <p className="mt-4 text-[10px] font-bold uppercase tracking-[0.18em] text-lime-300">Perfil conectado</p>}<h1 className={`mt-2 flex items-center gap-2 text-3xl font-black tracking-[-0.05em] ${isAdmin ? 'bg-gradient-to-r from-amber-200 via-yellow-100 to-amber-400 bg-clip-text text-transparent' : 'text-zinc-100'}`}>{profile?.username || twitter?.name || twitter?.username || email || 'Explorador'}{verifiedSelf && !isAdmin && <VerifiedBadge size={22} />}</h1><p className="mt-1 text-sm text-zinc-500">{twitter?.username ? `@${twitter.username}` : email}</p></div><button onClick={() => notify('La sesión y los métodos de acceso se administran en Privy')} className="grid size-10 place-items-center rounded-xl border border-zinc-800 text-zinc-400 hover:border-zinc-600 hover:text-zinc-100" data-testid="button-profile-settings" aria-label="Preferencias"><Settings2 size={17} /></button></div>
     <div className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4"><div className="mb-4"><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-lime-300">Tu identidad on-chain</p><h2 className="mt-1 text-lg font-bold text-zinc-100">Perfil permanente</h2><p className="mt-1 text-xs leading-relaxed text-zinc-500">Tu perfil se guarda asociado a tu wallet Solana.</p></div>
       {isLoadingProfile ? <div className="flex items-center gap-2 py-6 text-sm text-zinc-400" role="status" data-testid="profile-loading"><LoaderCircle size={17} className="animate-spin text-lime-400" /> Cargando perfil...</div> : !wallet ? <p className="rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-xs leading-relaxed text-amber-200" role="status" data-testid="profile-wallet-missing">No encontramos una wallet Solana vinculada a esta sesión.</p> : isEditing ? <form onSubmit={saveProfile} className="space-y-4" data-testid="form-edit-profile">
         <div className="flex flex-col items-center pb-1"><button type="button" onClick={() => avatarFileInputRef.current?.click()} disabled={isUploadingAvatar} aria-label="Subir o cambiar foto de perfil" className="group relative grid size-24 place-items-center overflow-hidden rounded-full border-2 border-lime-400/50 bg-zinc-800 text-lime-300 shadow-[0_0_32px_rgba(163,230,53,0.12)] transition hover:border-lime-300 hover:brightness-110 disabled:cursor-wait" data-testid="button-upload-profile-avatar">{avatarUrl.trim() && !avatarLoadFailed ? <img src={avatarUrl.trim()} alt="Vista previa circular de la foto de perfil" className="size-full object-cover" onError={() => setAvatarLoadFailed(true)} data-testid="img-profile-preview" /> : <UserRound size={34} />}<span className="absolute bottom-0 right-0 grid size-7 place-items-center rounded-full border-2 border-zinc-900 bg-lime-400 text-zinc-950 shadow-lg transition group-hover:scale-110"><ImagePlus size={13} strokeWidth={2.5} /></span></button><input ref={avatarFileInputRef} type="file" accept="image/*" onChange={uploadAvatar} className="sr-only" data-testid="input-profile-avatar-file" />{isUploadingAvatar ? <p className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-lime-300" role="status" data-testid="avatar-uploading"><LoaderCircle size={13} className="animate-spin" /> Subiendo imagen...</p> : <p className="mt-2 text-[10px] text-zinc-600">Toca la foto para cambiarla</p>}</div>
@@ -598,6 +625,20 @@ function Profile({ notify, userId }: { notify: (message: string) => void; userId
     <div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-4"><div className="flex items-center justify-between"><div className="flex items-center gap-2 text-xs font-semibold text-zinc-400"><CircleDollarSign size={15} className="text-lime-300" /> Saldo de SOL</div><div className="flex items-center gap-2"><span className="rounded-full bg-lime-300/10 px-2 py-1 text-[10px] font-bold text-lime-300">Mainnet</span><button onClick={() => void balance.refetch()} disabled={!wallet || balance.isFetching} className="grid size-7 place-items-center rounded-lg text-zinc-500 hover:bg-zinc-800 hover:text-lime-300 disabled:opacity-50" aria-label="Actualizar saldo" data-testid="button-refresh-balance"><TrendingUp size={14} /></button></div></div>{balance.isLoading ? <p className="mt-5 flex items-center gap-2 font-mono text-2xl text-zinc-400" data-testid="text-balance"><LoaderCircle size={17} className="animate-spin text-lime-300" /> Consultando</p> : balance.error ? <div className="mt-4"><p className="font-mono text-xl text-red-200" data-testid="text-balance-error">Saldo no disponible</p><p className="mt-2 text-[10px] leading-relaxed text-red-200/70">{readableError(balance.error, 'Error de RPC')}</p><button onClick={() => void balance.refetch()} className="mt-3 text-xs font-semibold text-lime-300">Reintentar</button></div> : balance.data ? <><p className="mt-5 font-mono text-3xl text-zinc-100" data-testid="text-balance">{balance.data.sol.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 9 })} <span className="text-lg text-zinc-500">SOL</span></p><p className="mt-1 text-[10px] text-zinc-600">Wallet embebida de Privy · {shortAddress(balance.data.address, 5, 4)}</p></> : <p className="mt-4 text-xs text-zinc-600">No se encontró una wallet Solana embebida.</p>}</div>
     <div className="space-y-2"><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-zinc-600">Identidad</p>{email && <div className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900/70 px-3 py-3"><span className="text-xs text-zinc-500">Email</span><span className="max-w-[210px] truncate text-xs text-zinc-200" data-testid="text-profile-email">{email}</span></div>}{twitter && <div className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900/70 px-3 py-3"><span className="text-xs text-zinc-500">Twitter</span><span className="text-xs text-zinc-200" data-testid="text-profile-twitter">@{twitter.username || twitter.name || twitter.subject}</span></div>}{wallet && <div className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900/70 px-3 py-3"><span className="text-xs text-zinc-500">Wallet Solana</span><span className="font-mono text-xs text-lime-300" data-testid="text-profile-wallet">{shortWallet}</span></div>}</div>
     <div className="grid grid-cols-2 gap-2"><StatPill icon={Heart} value={savedTokens.data ? String(savedTokens.data.length) : '—'} label="Guardados" /><StatPill icon={MessageCircle} value={userCalls.data ? String(userCalls.data.filter((call) => call.authorId === userId).length) : '—'} label="Calls publicadas" /></div>
+    {isAdmin && <AdminPanel />}
+    <div className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4" data-testid="card-verification">
+      <div><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-sky-300">Cuenta verificada</p><h2 className="mt-1 text-lg font-bold text-zinc-100">Insignia de verificado</h2></div>
+      {isAdmin ? <p className="text-xs leading-relaxed text-zinc-500">Eres el fundador: tu perfil ya tiene el marco dorado y no necesitas pagar por verificar.</p> : verifiedSelf ? <p className="flex items-center gap-2 rounded-xl border border-sky-300/25 bg-sky-300/10 p-3 text-xs font-semibold text-sky-200"><BadgeCheck size={15} /> Tu cuenta está verificada.</p> : <>
+        <p className="text-xs leading-relaxed text-zinc-500">Solicita la verificación de tu cuenta: el equipo la revisa y, si se aprueba, aparece la insignia en tus calls y perfil.</p>
+        <button onClick={() => requestPay({ kind: 'verification', title: 'Verificar mi cuenta', description: 'Solicitud de verificación de tu cuenta de CLEOPAD. Si se aprueba, tus calls y tu perfil muestran la insignia de verificado.', intentBody: { kind: 'verification', target: 'account' }, submit: ({ wallet: w, signature }) => submitVerificationRequest({ target: 'account', wallet: w, signature }), onDone: () => void queryClient.invalidateQueries({ queryKey: getMyRequestsQueryKey() }) })} disabled={!fees?.configured || !wallet} className="flex w-full items-center justify-center gap-2 rounded-xl bg-lime-300 py-3 text-sm font-bold text-zinc-950 disabled:cursor-not-allowed disabled:opacity-50" data-testid="button-request-account-verification"><BadgeCheck size={16} /> Solicitar verificación · {feeLabel(fees, 'verification')}</button>
+      </>}
+      {(myRequests.data ?? []).slice(0, 3).map((r) => <div key={r.id} className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2.5 text-xs"><span className="text-zinc-400">{r.kind === 'token' ? `Token ${r.mint?.slice(0, 6)}…` : 'Cuenta'}</span><span className={`font-bold ${r.status === 'approved' ? 'text-lime-300' : r.status === 'rejected' ? 'text-red-300' : 'text-amber-200'}`}>{r.status === 'approved' ? 'Aprobada' : r.status === 'rejected' ? 'Rechazada' : 'Pendiente'}</span></div>)}
+    </div>
+    <div className="space-y-2 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4" data-testid="card-fees">
+      <div className="flex items-center gap-2"><Coins size={15} className="text-lime-300" /><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-lime-300">Comisiones de la plataforma</p></div>
+      {([['verification', 'Verificar token o cuenta'], ['launch', 'Enviar borrador a revisión'], ['boost', 'Destacar una call (7 días)']] as const).map(([kind, label]) => <div key={kind} className="flex items-center justify-between text-xs"><span className="text-zinc-400">{label}</span><span className={`font-mono font-semibold ${fees?.configured ? 'text-zinc-100' : 'text-zinc-600'}`} data-testid={`fee-${kind}`}>{feeLabel(fees, kind)}</span></div>)}
+      <p className="pt-1 text-[10px] leading-relaxed text-zinc-600">{fees?.configured ? 'Se pagan en SOL desde tu wallet de Privy y se verifican en la red.' : 'La billetera de cobro aún no está configurada: los pagos están desactivados.'}</p>
+    </div>
     <p className="text-[10px] leading-relaxed text-zinc-700">Calls, borradores y perfil están ligados a tu sesión de Privy y se verifican en el servidor.</p>
   </section>;
 }
@@ -607,6 +648,14 @@ function AppShell() {
   const [notice, setNotice] = useState<string | null>(null);
   const { getAccessToken, user, authenticated } = usePrivy();
   const userId = authenticated ? user?.id ?? null : null;
+  const [payRequest, setPayRequest] = useState<PayRequest | null>(null);
+  const [sheetToken, setSheetToken] = useState<MarketToken | null>(null);
+  const roleQuery = useRole(userId, authenticated);
+  const feesQuery = useFees();
+  const verifiedTokensQuery = useVerifiedTokens();
+  const verifiedUsersQuery = useVerifiedUsers();
+  const solAccount = user?.linkedAccounts.find((account) => account.type === 'wallet' && account.chainType === 'solana' && account.walletClientType === 'privy');
+  const myWallet = (solAccount as { address?: string } | undefined)?.address ?? (user?.wallet?.chainType === 'solana' ? user.wallet.address : null) ?? null;
   const notify = (message: string) => {
     setNotice(message);
     window.setTimeout(() => setNotice((current) => current === message ? null : current), 2600);
@@ -622,7 +671,22 @@ function AppShell() {
   else if (tab === 'perfil') page = <Profile notify={notify} userId={userId} />;
   else page = <Explore setTab={setTab} notify={notify} userId={userId} authenticated={authenticated} />;
 
-  return <div className="min-h-[100dvh] bg-[#0d0d0f]"><Header setTab={setTab} notify={notify} /><main className="scrollbar-hide mx-auto w-full max-w-[480px] px-4 pb-28 pt-[92px]">{page}</main><BottomNav tab={tab} setTab={setTab} />{notice && <div className="fixed bottom-24 left-1/2 z-50 flex max-w-[90vw] -translate-x-1/2 items-center gap-2 rounded-full border border-lime-300/20 bg-zinc-900 px-4 py-2.5 text-xs font-semibold text-zinc-100 shadow-xl" role="status" data-testid="status-notification"><Check size={14} className="shrink-0 text-lime-300" />{notice}</div>}</div>;
+  const ctx = {
+    authenticated,
+    userId,
+    wallet: myWallet,
+    role: roleQuery.data,
+    isAdmin: authenticated && roleQuery.data?.isAdmin === true,
+    fees: feesQuery.data,
+    verifiedTokens: verifiedTokensQuery.data ?? new Set<string>(),
+    verifiedUsers: verifiedUsersQuery.data?.ids ?? new Set<string>(),
+    adminIds: verifiedUsersQuery.data?.admins ?? new Set<string>(),
+    requestPay: (request: PayRequest) => { if (!authenticated) notify('Conecta tu wallet para pagar'); else setPayRequest(request); },
+    openToken: setSheetToken,
+    notify,
+  };
+
+  return <AppProvider value={ctx}><div className="min-h-[100dvh] bg-[#0d0d0f]"><Header setTab={setTab} notify={notify} /><main className="scrollbar-hide mx-auto w-full max-w-[480px] px-4 pb-28 pt-[92px]">{page}</main><BottomNav tab={tab} setTab={setTab} /><TokenSheet token={sheetToken} onClose={() => setSheetToken(null)} /><PayDialog request={payRequest} onClose={() => setPayRequest(null)} />{notice && <div className="fixed bottom-24 left-1/2 z-50 flex max-w-[90vw] -translate-x-1/2 items-center gap-2 rounded-full border border-lime-300/20 bg-zinc-900 px-4 py-2.5 text-xs font-semibold text-zinc-100 shadow-xl" role="status" data-testid="status-notification"><Check size={14} className="shrink-0 text-lime-300" />{notice}</div>}</div></AppProvider>;
 }
 
 function Router() {

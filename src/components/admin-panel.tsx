@@ -1,0 +1,137 @@
+import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { ArrowUpRight, Check, Coins, Crown, LoaderCircle, ShieldCheck, ShieldOff, X } from 'lucide-react';
+import {
+  adminResolveRequest,
+  adminSetTokenVerified,
+  adminSetUserVerified,
+  getAdminOverviewQueryKey,
+  useAdminOverview,
+  type VerificationRequest,
+} from '@/lib/api';
+import { useApp } from '@/lib/app-context';
+import { VerifiedBadge } from '@/components/verified';
+
+type Tab = 'solicitudes' | 'verificados' | 'pagos';
+const short = (v: string, a = 6, b = 5) => (v.length > a + b + 2 ? `${v.slice(0, a)}…${v.slice(-b)}` : v);
+const when = (iso: string) => new Date(iso).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' });
+const KIND_LABEL: Record<string, string> = { verification: 'Verificación', launch: 'Envío de borrador', boost: 'Boost de call' };
+const sol = (n: number) => `${Number(n.toFixed(4))} SOL`;
+
+export function AdminPanel() {
+  const { notify } = useApp();
+  const queryClient = useQueryClient();
+  const overview = useAdminOverview(true);
+  const [tab, setTab] = useState<Tab>('solicitudes');
+  const [mint, setMint] = useState('');
+  const [account, setAccount] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const data = overview.data;
+
+  const refresh = async () => {
+    await queryClient.invalidateQueries({ queryKey: getAdminOverviewQueryKey() });
+    await queryClient.invalidateQueries({ queryKey: ['verified'] });
+  };
+  const run = async (key: string, fn: () => Promise<unknown>, ok: string) => {
+    setBusy(key);
+    try {
+      await fn();
+      await refresh();
+      notify(ok);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'No se pudo completar la acción');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const tabs: { id: Tab; label: string; count?: number }[] = [
+    { id: 'solicitudes', label: 'Solicitudes', count: data?.pending.length },
+    { id: 'verificados', label: 'Verificados' },
+    { id: 'pagos', label: 'Pagos' },
+  ];
+
+  return (
+    <section className="overflow-hidden rounded-3xl border border-amber-300/40 bg-gradient-to-b from-amber-300/10 via-zinc-900/80 to-zinc-900/80 shadow-[0_0_30px_rgba(251,191,36,.08)]" data-testid="panel-admin">
+      <div className="flex items-center gap-3 border-b border-amber-300/20 px-4 py-4">
+        <span className="grid size-10 place-items-center rounded-xl bg-amber-300 text-zinc-950"><Crown size={19} strokeWidth={2.6} /></span>
+        <div><p className="text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">Solo para ti</p><h2 className="text-lg font-black tracking-tight text-zinc-100">Panel de administrador</h2></div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 px-4 pt-4">
+        <div className="rounded-xl border border-amber-300/20 bg-zinc-950/60 p-3"><p className="text-[9px] uppercase tracking-wider text-zinc-500">Recaudado</p><p className="mt-1 font-mono text-lg font-bold text-amber-200" data-testid="text-admin-total">{data ? sol(data.totals.sol) : '…'}</p></div>
+        <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3"><p className="text-[9px] uppercase tracking-wider text-zinc-500">Pagos recibidos</p><p className="mt-1 font-mono text-lg font-bold text-zinc-100">{data ? data.totals.count : '…'}</p></div>
+      </div>
+
+      <div className="mt-4 flex gap-1.5 px-4">
+        {tabs.map((t) => (
+          <button key={t.id} onClick={() => setTab(t.id)} className={`flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold ${tab === t.id ? 'bg-amber-300 text-zinc-950' : 'border border-zinc-800 text-zinc-400'}`} data-testid={`admin-tab-${t.id}`}>
+            {t.label}{t.count ? <span className={`rounded-full px-1.5 text-[10px] ${tab === t.id ? 'bg-zinc-950/20' : 'bg-amber-300/20 text-amber-200'}`}>{t.count}</span> : null}
+          </button>
+        ))}
+      </div>
+
+      <div className="space-y-3 p-4">
+        {overview.isLoading && <p className="flex items-center gap-2 py-3 text-xs text-zinc-500"><LoaderCircle size={14} className="animate-spin" /> Cargando…</p>}
+        {overview.error && <p className="rounded-xl border border-red-400/20 bg-red-400/5 p-3 text-xs text-red-200" role="alert">{overview.error.message}</p>}
+
+        {data && tab === 'solicitudes' && (
+          data.pending.length === 0 ? <p className="rounded-xl border border-zinc-800 bg-zinc-950/50 p-4 text-center text-xs text-zinc-500">No hay solicitudes pendientes.</p> :
+          data.pending.map((r: VerificationRequest) => (
+            <article key={r.id} className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-3.5" data-testid={`request-${r.id}`}>
+              <div className="flex items-center justify-between gap-2">
+                <span className={`rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${r.kind === 'token' ? 'bg-lime-300/15 text-lime-300' : 'bg-sky-300/15 text-sky-200'}`}>{r.kind === 'token' ? 'Token' : 'Cuenta'}</span>
+                <span className="text-[10px] text-zinc-600">{when(r.createdAt)}</span>
+              </div>
+              <p className="mt-2 break-all font-mono text-[11px] text-zinc-200">{r.kind === 'token' && r.mint ? r.mint : short(r.userId, 14, 8)}</p>
+              <p className="mt-1 text-[10px] text-zinc-600">Solicitante: {short(r.userId, 14, 8)}{r.wallet ? ` · ${short(r.wallet)}` : ''}</p>
+              {r.note && <p className="mt-2 rounded-lg bg-zinc-900 p-2 text-xs leading-relaxed text-zinc-400">{r.note}</p>}
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <button disabled={busy !== null} onClick={() => void run(`a${r.id}`, () => adminResolveRequest(r.id, 'approve'), 'Solicitud aprobada')} className="flex items-center justify-center gap-1.5 rounded-xl bg-lime-300 py-2.5 text-xs font-bold text-zinc-950 disabled:opacity-50" data-testid={`button-approve-${r.id}`}>{busy === `a${r.id}` ? <LoaderCircle size={13} className="animate-spin" /> : <Check size={14} />} Aprobar</button>
+                <button disabled={busy !== null} onClick={() => void run(`r${r.id}`, () => adminResolveRequest(r.id, 'reject', 'No cumple los requisitos'), 'Solicitud rechazada')} className="flex items-center justify-center gap-1.5 rounded-xl border border-red-300/30 py-2.5 text-xs font-bold text-red-200 disabled:opacity-50" data-testid={`button-reject-${r.id}`}>{busy === `r${r.id}` ? <LoaderCircle size={13} className="animate-spin" /> : <X size={14} />} Rechazar</button>
+              </div>
+            </article>
+          ))
+        )}
+
+        {data && tab === 'verificados' && (<>
+          <form onSubmit={(e) => { e.preventDefault(); void run('tok', () => adminSetTokenVerified(mint.trim(), true), 'Token verificado').then(() => setMint('')); }} className="space-y-2 rounded-2xl border border-zinc-800 bg-zinc-950/70 p-3.5">
+            <p className="text-xs font-bold text-zinc-200">Verificar un token por mint</p>
+            <input value={mint} onChange={(e) => setMint(e.target.value)} placeholder="Dirección (mint) del token" className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2.5 font-mono text-xs text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-amber-300" data-testid="input-admin-mint" />
+            <div className="grid grid-cols-2 gap-2">
+              <button type="submit" disabled={busy !== null || !mint.trim()} className="flex items-center justify-center gap-1.5 rounded-xl bg-amber-300 py-2.5 text-xs font-bold text-zinc-950 disabled:opacity-50" data-testid="button-admin-verify-token"><ShieldCheck size={14} /> Verificar</button>
+              <button type="button" disabled={busy !== null || !mint.trim()} onClick={() => void run('untok', () => adminSetTokenVerified(mint.trim(), false), 'Verificación quitada').then(() => setMint(''))} className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 py-2.5 text-xs font-bold text-zinc-300 disabled:opacity-50"><ShieldOff size={14} /> Quitar</button>
+            </div>
+          </form>
+          <form onSubmit={(e) => { e.preventDefault(); void run('usr', () => adminSetUserVerified(account.trim(), true), 'Cuenta verificada').then(() => setAccount('')); }} className="space-y-2 rounded-2xl border border-zinc-800 bg-zinc-950/70 p-3.5">
+            <p className="text-xs font-bold text-zinc-200">Verificar una cuenta</p>
+            <input value={account} onChange={(e) => setAccount(e.target.value)} placeholder="Usuario, wallet o did:privy:…" className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-xs text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-amber-300" data-testid="input-admin-account" />
+            <div className="grid grid-cols-2 gap-2">
+              <button type="submit" disabled={busy !== null || !account.trim()} className="flex items-center justify-center gap-1.5 rounded-xl bg-amber-300 py-2.5 text-xs font-bold text-zinc-950 disabled:opacity-50"><ShieldCheck size={14} /> Verificar</button>
+              <button type="button" disabled={busy !== null || !account.trim()} onClick={() => void run('unusr', () => adminSetUserVerified(account.trim(), false), 'Verificación quitada').then(() => setAccount(''))} className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 py-2.5 text-xs font-bold text-zinc-300 disabled:opacity-50"><ShieldOff size={14} /> Quitar</button>
+            </div>
+          </form>
+          <p className="pt-1 text-[10px] font-bold uppercase tracking-[0.16em] text-zinc-600">Tokens verificados ({data.verifiedTokens.length})</p>
+          {data.verifiedTokens.map((t) => <div key={t.mint} className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2.5"><span className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-zinc-300"><VerifiedBadge size={13} />{short(t.mint, 8, 6)}</span><button onClick={() => void run(`rm${t.mint}`, () => adminSetTokenVerified(t.mint, false), 'Verificación quitada')} className="text-[10px] font-bold text-red-300">Quitar</button></div>)}
+          <p className="pt-1 text-[10px] font-bold uppercase tracking-[0.16em] text-zinc-600">Cuentas verificadas ({data.verifiedUsers.length})</p>
+          {data.verifiedUsers.map((u) => <div key={u.userId} className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2.5"><span className="flex min-w-0 items-center gap-1.5 text-xs text-zinc-300"><VerifiedBadge size={13} /><span className="truncate">{u.username || short(u.userId, 12, 6)}</span></span><button onClick={() => void run(`rmu${u.userId}`, () => adminSetUserVerified(u.userId, false), 'Verificación quitada')} className="text-[10px] font-bold text-red-300">Quitar</button></div>)}
+        </>)}
+
+        {data && tab === 'pagos' && (<>
+          <div className="rounded-2xl border border-amber-300/20 bg-zinc-950/70 p-3.5" data-testid="admin-fee-totals">
+            <p className="flex items-center gap-2 text-xs font-bold text-amber-200"><Coins size={14} /> Total recaudado: {sol(data.totals.sol)}</p>
+            <div className="mt-2 grid grid-cols-3 gap-2 text-center">
+              {(['verification', 'launch', 'boost'] as const).map((k) => <div key={k} className="rounded-lg bg-zinc-900 p-2"><p className="text-[8px] uppercase tracking-wider text-zinc-500">{KIND_LABEL[k]}</p><p className="mt-1 font-mono text-[11px] text-zinc-200">{sol((data.totals.byKind[k]?.lamports ?? 0) / 1e9)}</p><p className="text-[9px] text-zinc-600">{data.totals.byKind[k]?.count ?? 0} pagos</p></div>)}
+            </div>
+          </div>
+          {data.payments.length === 0 ? <p className="rounded-xl border border-zinc-800 bg-zinc-950/50 p-4 text-center text-xs text-zinc-500">Aún no hay pagos.</p> : data.payments.map((p) => (
+            <div key={p.id} className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2.5">
+              <div className="min-w-0"><p className="text-xs font-bold text-zinc-200">{KIND_LABEL[p.kind] ?? p.kind} <span className="font-mono text-lime-300">+{sol(p.sol)}</span></p><p className="mt-0.5 truncate font-mono text-[10px] text-zinc-600">{short(p.wallet)} · {when(p.createdAt)}</p></div>
+              <a href={`https://solscan.io/tx/${p.signature}`} target="_blank" rel="noreferrer" className="flex shrink-0 items-center gap-1 text-[10px] font-bold text-amber-300">Tx <ArrowUpRight size={12} /></a>
+            </div>
+          ))}
+        </>)}
+      </div>
+    </section>
+  );
+}

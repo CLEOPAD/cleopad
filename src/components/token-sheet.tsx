@@ -1,0 +1,83 @@
+import { useState } from 'react';
+import { ArrowUpRight, BadgeCheck, Copy, LoaderCircle, ShieldCheck, ShieldOff, X } from 'lucide-react';
+import { adminSetTokenVerified, getAdminOverviewQueryKey, submitVerificationRequest, type MarketToken } from '@/lib/api';
+import { feeLabel, useApp } from '@/lib/app-context';
+import { VerifiedBadge } from '@/components/verified';
+import { useQueryClient } from '@tanstack/react-query';
+
+const usd = (v: number | null | undefined) => (v == null ? '—' : `$${new Intl.NumberFormat('es-ES', { notation: 'compact', maximumFractionDigits: 2 }).format(v)}`);
+
+/** Detalle del token (hoja inferior): insignia de verificado, solicitud de pago y acción del admin. */
+export function TokenSheet({ token, onClose }: { token: MarketToken | null; onClose: () => void }) {
+  const { verifiedTokens, isAdmin, fees, authenticated, requestPay, notify } = useApp();
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  if (!token) return null;
+  const verified = verifiedTokens.has(token.address);
+
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      await adminSetTokenVerified(token.address, !verified);
+      await queryClient.invalidateQueries({ queryKey: ['verified'] });
+      await queryClient.invalidateQueries({ queryKey: getAdminOverviewQueryKey() });
+      notify(verified ? 'Verificación quitada' : `$${token.symbol} verificado`);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'No se pudo actualizar');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(token.address); notify('Dirección copiada'); } catch { notify(token.address); }
+  };
+
+  const requestVerification = () => {
+    onClose();
+    requestPay({
+      kind: 'verification',
+      title: `Verificar $${token.symbol}`,
+      description: 'Envías una solicitud para que el equipo de CLEOPAD revise y verifique este token. Si se aprueba, aparecerá con la insignia de verificado en Explorar, En Vivo y su detalle.',
+      intentBody: { kind: 'verification', target: 'token', mint: token.address },
+      submit: ({ wallet, signature }) => submitVerificationRequest({ target: 'token', mint: token.address, wallet, signature }),
+      onDone: () => void queryClient.invalidateQueries({ queryKey: ['verification-requests'] }),
+    });
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={`Detalle de ${token.symbol}`} data-testid="sheet-token">
+      <div className="max-h-[88dvh] w-full max-w-[480px] animate-fade-up overflow-y-auto rounded-t-3xl border border-b-0 border-zinc-700 bg-zinc-950 p-5 pb-8">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            {token.imageUrl ? <img src={token.imageUrl} alt="" className="size-14 shrink-0 rounded-2xl object-cover" /> : <div className="grid size-14 shrink-0 place-items-center rounded-2xl bg-lime-300/15 text-2xl font-black text-lime-300">{token.symbol.slice(0, 1)}</div>}
+            <div className="min-w-0"><div className="flex items-center gap-1.5"><h2 className="truncate font-mono text-lg font-bold text-zinc-100">${token.symbol}</h2>{verified && <VerifiedBadge size={18} />}</div><p className="truncate text-xs text-zinc-500">{token.name}</p></div>
+          </div>
+          <button onClick={onClose} className="grid size-8 place-items-center rounded-full text-zinc-500 hover:bg-zinc-800" aria-label="Cerrar"><X size={17} /></button>
+        </div>
+        {verified && <p className="mt-4 flex items-center gap-2 rounded-xl border border-sky-300/25 bg-sky-300/10 p-3 text-xs font-semibold text-sky-200"><BadgeCheck size={15} /> Token verificado por CLEOPAD.</p>}
+        <div className="mt-4 grid grid-cols-2 gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
+          <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Precio</p><p className="mt-1 font-mono text-sm text-zinc-100">${token.priceUsd.toLocaleString('en-US', { maximumSignificantDigits: 6 })}</p></div>
+          <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Cambio 24h</p><p className={`mt-1 font-mono text-sm ${token.change24h >= 0 ? 'text-lime-300' : 'text-red-300'}`}>{token.change24h >= 0 ? '+' : ''}{token.change24h.toFixed(2)}%</p></div>
+          <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Volumen 24h</p><p className="mt-1 font-mono text-sm text-zinc-100">{usd(token.volume24h)}</p></div>
+          <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Liquidez</p><p className="mt-1 font-mono text-sm text-zinc-100">{usd(token.liquidityUsd)}</p></div>
+        </div>
+        <p className="mt-3 break-all rounded-xl bg-zinc-900 px-3 py-2 font-mono text-[10px] text-zinc-500">{token.address}</p>
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <button onClick={() => void copy()} className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 py-3 text-xs font-bold text-zinc-200"><Copy size={14} /> Copiar</button>
+          <a href={`https://dexscreener.com/solana/${encodeURIComponent(token.pairAddress)}`} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 py-3 text-xs font-bold text-lime-300">DexScreener <ArrowUpRight size={14} /></a>
+        </div>
+        {isAdmin ? (
+          <button onClick={() => void toggle()} disabled={busy} className={`mt-3 flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-bold disabled:opacity-50 ${verified ? 'border border-red-300/30 text-red-200' : 'bg-amber-300 text-zinc-950'}`} data-testid="button-admin-toggle-token">
+            {busy ? <LoaderCircle size={15} className="animate-spin" /> : verified ? <ShieldOff size={15} /> : <ShieldCheck size={15} />}{verified ? 'Quitar verificación (admin)' : 'Verificar token (admin)'}
+          </button>
+        ) : !verified && (
+          <button onClick={requestVerification} disabled={!authenticated || !fees?.configured} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-lime-300 py-3.5 text-sm font-bold text-zinc-950 disabled:cursor-not-allowed disabled:opacity-50" data-testid="button-request-token-verification">
+            <ShieldCheck size={15} /> Solicitar verificación · {feeLabel(fees, 'verification')}
+          </button>
+        )}
+        {!isAdmin && !verified && !authenticated && <p className="mt-2 text-center text-[10px] text-zinc-600">Conecta tu wallet para solicitar la verificación.</p>}
+      </div>
+    </div>
+  );
+}

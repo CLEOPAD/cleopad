@@ -6,3 +6,14 @@ pages_build_output_dir = "dist"
 # configuran en el panel de Cloudflare: Pages → cleopad → Settings → Variables and Secrets.
 # [vars]
 # SUPABASE_URL = "https://TU-PROYECTO.supabase.co"
+
+# Variables públicas (no secretas). TREASURY_WALLET es una dirección pública: aquí llegan las comisiones.
+[vars]
+TREASURY_WALLET = "BCxX3UFEFhyjSgsWAsw5uBmsKEmPQWFxvxs9bpJqmc6p"
+# FEE_VERIFICATION_SOL = "0.1"   # verificar token o cuenta
+# FEE_LAUNCH_SOL = "0.05"        # enviar un borrador a revisión
+# FEE_BOOST_SOL = "0.02"         # destacar una call (7 días)
+#
+# Admin único (ids de Privy y/o wallets): configúralos en Cloudflare → Settings → Variables
+#   ADMIN_PRIVY_IDS = "did:privy:xxxxxxxx"
+#   ADMIN_WALLETS   = "<tu wallet Solana>"   (requiere el secreto PRIVY_APP_SECRET)

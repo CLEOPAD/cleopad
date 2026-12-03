@@ -88,9 +88,9 @@ async function fetchMarket(kind: 'explore' | 'live'): Promise<MarketToken[]> {
 
 export const getMarket = (kind: 'explore' | 'live') => cached(`market:${kind}`, 25, () => fetchMarket(kind));
 
-const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+export const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
-const PUBLIC_RPCS = ['https://solana-rpc.publicnode.com', 'https://api.mainnet-beta.solana.com', 'https://api.mainnet.solana.com'];
+export const PUBLIC_RPCS = ['https://solana-rpc.publicnode.com', 'https://api.mainnet-beta.solana.com', 'https://api.mainnet.solana.com'];
 
 async function rpcGetBalance(rpc: string, address: string): Promise<number> {
   const response = await fetch(rpc, {

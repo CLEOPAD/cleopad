@@ -3,6 +3,8 @@ import { HttpError, type Env } from '../_lib/env';
 import { verifyPrivyUser } from '../_lib/privy';
 import { getMarket, getSolBalance } from '../_lib/market';
 import { Supabase } from '../_lib/supabase';
+import { isAdminUser, adminIds, privyLinkedWallets } from '../_lib/admin';
+import { feeConfig, feeLamports, feeMemo, latestBlockhash, requireTreasury, verifyFeeTransaction, LAMPORTS_PER_SOL, type FeeKind } from '../_lib/fees';
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,64}$/;
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8' };
@@ -40,10 +42,11 @@ type CallRow = {
   tag: string | null;
   token_address: string | null;
   created_at: string;
+  boosted_until?: string | null;
   likes?: { count: number }[];
 };
 
-const CALL_COLUMNS = 'id,author_id,author_handle,wallet,text,tag,token_address,created_at';
+const CALL_COLUMNS = 'id,author_id,author_handle,wallet,text,tag,token_address,created_at,boosted_until';
 
 const mapCall = (row: CallRow, isLiked: boolean) => ({
   id: row.id,
@@ -56,9 +59,20 @@ const mapCall = (row: CallRow, isLiked: boolean) => ({
   createdAt: row.created_at,
   likeCount: row.likes?.[0]?.count ?? 0,
   isLiked,
+  boosted: Boolean(row.boosted_until && new Date(row.boosted_until).getTime() > Date.now()),
 });
 
 const enc = encodeURIComponent;
+
+type ReqRow = {
+  id: number; user_id: string; kind: 'token' | 'account'; mint: string | null; wallet: string | null; note: string | null;
+  status: string; resolution_note: string | null; created_at: string; resolved_at: string | null;
+};
+const REQ_COLUMNS = 'id,user_id,kind,mint,wallet,note,status,resolution_note,created_at,resolved_at';
+const mapReq = (r: ReqRow) => ({
+  id: r.id, userId: r.user_id, kind: r.kind, mint: r.mint, wallet: r.wallet, note: r.note,
+  status: r.status, resolutionNote: r.resolution_note, createdAt: r.created_at, resolvedAt: r.resolved_at,
+});
 
 async function likeCount(db: Supabase, callId: number): Promise<number> {
   const rows = await db.rest<{ likes: { count: number }[] }[]>(`calls?id=eq.${callId}&select=likes(count)`);
@@ -99,7 +113,10 @@ async function route(request: Request, env: Env, segments: string[]): Promise<Re
         );
         liked = new Set(mine.map((r) => r.call_id));
       }
-      return json(rows.map((row) => mapCall(row, liked.has(row.id))), 200, { 'cache-control': 'no-store' });
+      const mapped = rows.map((row) => mapCall(row, liked.has(row.id)));
+      // Las calls destacadas (boost vigente) van primero; el resto conserva el orden por fecha.
+      mapped.sort((x, y) => Number(y.boosted) - Number(x.boosted));
+      return json(mapped, 200, { 'cache-control': 'no-store' });
     }
     if (method === 'POST') {
       const userId = await verifyPrivyUser(request, env, true);
@@ -176,11 +193,11 @@ async function route(request: Request, env: Env, segments: string[]): Promise<Re
   if (a === 'launch-drafts' && !b) {
     const userId = await verifyPrivyUser(request, env, true);
     const db = new Supabase(env);
-    type DraftRow = { id: number; name: string; symbol: string; description: string; logo: string | null; created_at: string };
-    const mapDraft = (r: DraftRow) => ({ id: r.id, name: r.name, symbol: r.symbol, description: r.description, logo: r.logo, createdAt: r.created_at });
+    type DraftRow = { id: number; name: string; symbol: string; description: string; logo: string | null; created_at: string; submitted_at?: string | null };
+    const mapDraft = (r: DraftRow) => ({ id: r.id, name: r.name, symbol: r.symbol, description: r.description, logo: r.logo, createdAt: r.created_at, submittedAt: r.submitted_at ?? null });
     if (method === 'GET') {
       const rows = await db.rest<DraftRow[]>(
-        `launch_drafts?select=id,name,symbol,description,logo,created_at&user_id=eq.${enc(userId)}&order=created_at.desc&limit=50`,
+        `launch_drafts?select=id,name,symbol,description,logo,created_at,submitted_at&user_id=eq.${enc(userId)}&order=created_at.desc&limit=50`,
       );
       return json(rows.map(mapDraft), 200, { 'cache-control': 'no-store' });
     }
@@ -247,6 +264,271 @@ async function route(request: Request, env: Env, segments: string[]): Promise<Re
     const db = new Supabase(env);
     const url = await db.uploadAvatar(`${await sha(userId)}/${Date.now()}-${crypto.randomUUID()}.${ext}`, data, type);
     return json({ url }, 201);
+  }
+
+  // ======================= Rol, admin, verificaciones y comisiones =======================
+
+  // ---- Rol del usuario (el admin se decide solo aquí, en el servidor) ----
+  if (a === 'me' && b === 'role' && method === 'GET') {
+    const userId = await verifyPrivyUser(request, env, false);
+    const isAdmin = await isAdminUser(userId, env);
+    let verified = false;
+    if (userId && env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
+      try {
+        const rows = await new Supabase(env).rest<{ verified: boolean }[]>(`usuarios?select=verified&privy_user_id=eq.${enc(userId)}&limit=1`);
+        verified = rows[0]?.verified === true;
+      } catch {
+        /* sin tabla/migración 002: no verificado */
+      }
+    }
+    return json({ role: isAdmin ? 'admin' : userId ? 'user' : 'guest', isAdmin, userId, verified }, 200, { 'cache-control': 'no-store' });
+  }
+
+  // ---- Listas públicas de verificados ----
+  if (a === 'verified' && (b === 'tokens' || b === 'users') && method === 'GET') {
+    const db = new Supabase(env);
+    if (b === 'tokens') {
+      const rows = await db.rest<{ mint: string }[]>('verified_tokens?select=mint&order=created_at.desc&limit=2000');
+      return json({ mints: rows.map((r) => r.mint) }, 200, { 'cache-control': 'public, max-age=30' });
+    }
+    const rows = await db.rest<{ privy_user_id: string }[]>('usuarios?select=privy_user_id&verified=eq.true&limit=2000');
+    return json({ ids: rows.map((r) => r.privy_user_id), admins: adminIds(env) }, 200, { 'cache-control': 'public, max-age=30' });
+  }
+
+  // ---- Configuración de comisiones ----
+  if (a === 'fees' && !b && method === 'GET') return json(feeConfig(env), 200, { 'cache-control': 'public, max-age=60' });
+
+  // Valida el objetivo de un pago ANTES de cobrar (para no cobrar algo que luego no se pueda aplicar).
+  type Target =
+    | { kind: 'verification'; ref: string; target: 'token' | 'account'; mint: string | null }
+    | { kind: 'launch'; ref: string; draftId: number }
+    | { kind: 'boost'; ref: string; callId: number; boostedUntil: string | null };
+  const preflight = async (db: Supabase, userId: string, input: Record<string, unknown>): Promise<Target> => {
+    const kind = input.kind;
+    if (kind === 'verification') {
+      if (input.target === 'account') {
+        const rows = await db.rest<{ verified: boolean }[]>(`usuarios?select=verified&privy_user_id=eq.${enc(userId)}&limit=1`);
+        if (rows[0]?.verified) throw new HttpError(409, 'Tu cuenta ya está verificada.');
+        const pending = await db.rest<{ id: number }[]>(`verification_requests?select=id&user_id=eq.${enc(userId)}&kind=eq.account&status=eq.pending&limit=1`);
+        if (pending.length) throw new HttpError(409, 'Ya tienes una solicitud de verificación de cuenta pendiente.');
+        return { kind: 'verification', ref: 'account', target: 'account', mint: null };
+      }
+      const mint = str(input.mint, 'mint', { min: 1, max: 64 });
+      if (input.target !== 'token' || !BASE58.test(mint)) throw new HttpError(400, 'La dirección (mint) del token no tiene un formato Solana válido.');
+      if ((await db.rest<unknown[]>(`verified_tokens?select=mint&mint=eq.${enc(mint)}&limit=1`)).length) throw new HttpError(409, 'Ese token ya está verificado.');
+      const pending = await db.rest<{ id: number }[]>(`verification_requests?select=id&user_id=eq.${enc(userId)}&kind=eq.token&mint=eq.${enc(mint)}&status=eq.pending&limit=1`);
+      if (pending.length) throw new HttpError(409, 'Ya tienes una solicitud pendiente para ese token.');
+      return { kind: 'verification', ref: `token:${mint}`, target: 'token', mint };
+    }
+    if (kind === 'launch') {
+      const id = Number(input.draftId);
+      if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, 'Borrador no válido.');
+      const rows = await db.rest<{ id: number; submitted_at: string | null }[]>(`launch_drafts?select=id,submitted_at&id=eq.${id}&user_id=eq.${enc(userId)}&limit=1`);
+      if (!rows[0]) throw new HttpError(404, 'No se encontró ese borrador en tu cuenta.');
+      if (rows[0].submitted_at) throw new HttpError(409, 'Ese borrador ya fue enviado a revisión.');
+      return { kind: 'launch', ref: String(id), draftId: id };
+    }
+    if (kind === 'boost') {
+      const id = Number(input.callId);
+      if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, 'Call no válida.');
+      const rows = await db.rest<{ id: number; boosted_until: string | null }[]>(`calls?select=id,boosted_until&id=eq.${id}&author_id=eq.${enc(userId)}&limit=1`);
+      if (!rows[0]) throw new HttpError(404, 'Solo puedes destacar tus propias calls.');
+      return { kind: 'boost', ref: String(id), callId: id, boostedUntil: rows[0].boosted_until };
+    }
+    throw new HttpError(400, 'Tipo de pago no válido.');
+  };
+
+  // Verifica el pago on-chain y lo registra (firma única). Devuelve el id del pago.
+  type PayRow = { id: number; user_id: string; kind: string; ref: string; applied: boolean };
+  const settle = async (db: Supabase, userId: string, t: Target, body: Record<string, unknown>): Promise<number> => {
+    const treasury = requireTreasury(env);
+    const wallet = str(body.wallet, 'wallet', { min: 1, max: 64 });
+    const signature = str(body.signature, 'firma', { min: 1, max: 100 });
+    if (!BASE58.test(wallet)) throw new HttpError(400, 'La wallet no tiene un formato Solana válido.');
+    const existing = (await db.rest<PayRow[]>(`fee_payments?select=id,user_id,kind,ref,applied&signature=eq.${enc(signature)}&limit=1`))[0];
+    if (existing) {
+      if (existing.user_id !== userId || existing.kind !== t.kind || existing.ref !== t.ref) throw new HttpError(409, 'Esa firma ya se usó en otro pago.');
+      if (existing.applied) throw new HttpError(409, 'Ese pago ya fue aplicado.');
+      return existing.id; // pago válido registrado pero sin aplicar: se reintenta la acción
+    }
+    const minLamports = feeLamports(env, t.kind);
+    const paid = await verifyFeeTransaction(env, { signature, wallet, treasury, minLamports, memo: feeMemo(t.kind, t.ref, await sha(userId)) });
+    const linked = await privyLinkedWallets(userId, env);
+    if (linked.length > 0 && !linked.includes(wallet)) throw new HttpError(403, 'Esa wallet no pertenece a tu cuenta de Privy.');
+    const [row] = await db.rest<{ id: number }[]>('fee_payments', {
+      method: 'POST',
+      prefer: 'return=representation',
+      body: { signature, user_id: userId, wallet, kind: t.kind, ref: t.ref, lamports: paid, treasury },
+    });
+    return row.id;
+  };
+  const markApplied = (db: Supabase, paymentId: number) =>
+    db.rest(`fee_payments?id=eq.${paymentId}`, { method: 'PATCH', prefer: 'return=minimal', body: { applied: true } });
+
+  // Intención de pago: el servidor fija monto, destino y memo; el cliente solo firma y envía.
+  if (a === 'fees' && b === 'intent' && method === 'POST') {
+    const userId = await verifyPrivyUser(request, env, true);
+    const treasury = requireTreasury(env);
+    const body = await readJson(request);
+    const t = await preflight(new Supabase(env), userId, body);
+    const lamports = feeLamports(env, t.kind);
+    const { blockhash, lastValidBlockHeight } = await latestBlockhash(env);
+    return json({
+      kind: t.kind, ref: t.ref, treasury, lamports, sol: lamports / LAMPORTS_PER_SOL,
+      memo: feeMemo(t.kind, t.ref, await sha(userId)), blockhash, lastValidBlockHeight,
+    }, 200, { 'cache-control': 'no-store' });
+  }
+
+  // ---- Solicitudes de verificación (de pago) ----
+  if (a === 'verification-requests' && !b && method === 'GET') {
+    const userId = await verifyPrivyUser(request, env, true);
+    const rows = await new Supabase(env).rest<{ id: number; kind: string; mint: string | null; status: string; resolution_note: string | null; created_at: string }[]>(
+      `verification_requests?select=id,kind,mint,status,resolution_note,created_at&user_id=eq.${enc(userId)}&order=created_at.desc&limit=50`,
+    );
+    return json(rows.map((r) => ({ id: r.id, kind: r.kind, mint: r.mint, status: r.status, resolutionNote: r.resolution_note, createdAt: r.created_at })), 200, { 'cache-control': 'no-store' });
+  }
+  if (a === 'verification-requests' && !b && method === 'POST') {
+    const userId = await verifyPrivyUser(request, env, true);
+    const body = await readJson(request);
+    const db = new Supabase(env);
+    const note = str(body.note, 'nota', { max: 500 });
+    const t = await preflight(db, userId, { ...body, kind: 'verification' });
+    if (t.kind !== 'verification') throw new HttpError(400, 'Solicitud no válida.');
+    const paymentId = await settle(db, userId, t, body);
+    const wallet = str(body.wallet, 'wallet', { min: 1, max: 64 });
+    const [row] = await db.rest<{ id: number; created_at: string }[]>('verification_requests', {
+      method: 'POST',
+      prefer: 'return=representation',
+      body: { user_id: userId, kind: t.target, mint: t.mint, wallet, note: note || null, fee_payment_id: paymentId },
+    });
+    await markApplied(db, paymentId);
+    return json({ id: row.id, kind: t.target, mint: t.mint, status: 'pending', createdAt: row.created_at }, 201);
+  }
+
+  // ---- Enviar borrador a revisión (de pago) ----
+  if (a === 'launch-drafts' && b && c === 'submit' && /^\d+$/.test(b) && method === 'POST') {
+    const userId = await verifyPrivyUser(request, env, true);
+    const body = await readJson(request);
+    const db = new Supabase(env);
+    const t = await preflight(db, userId, { kind: 'launch', draftId: Number(b) });
+    const paymentId = await settle(db, userId, t, body);
+    const submittedAt = new Date().toISOString();
+    await db.rest(`launch_drafts?id=eq.${Number(b)}&user_id=eq.${enc(userId)}`, {
+      method: 'PATCH', prefer: 'return=minimal', body: { submitted_at: submittedAt, fee_payment_id: paymentId },
+    });
+    await markApplied(db, paymentId);
+    return json({ id: Number(b), submittedAt }, 200);
+  }
+
+  // ---- Destacar (boost) una call (de pago) ----
+  if (a === 'calls' && b && c === 'boost' && /^\d+$/.test(b) && method === 'POST') {
+    const userId = await verifyPrivyUser(request, env, true);
+    const body = await readJson(request);
+    const db = new Supabase(env);
+    const t = await preflight(db, userId, { kind: 'boost', callId: Number(b) });
+    if (t.kind !== 'boost') throw new HttpError(400, 'Solicitud no válida.');
+    const paymentId = await settle(db, userId, t, body);
+    const base = t.boostedUntil && new Date(t.boostedUntil).getTime() > Date.now() ? new Date(t.boostedUntil).getTime() : Date.now();
+    const boostedUntil = new Date(base + 7 * 24 * 3600 * 1000).toISOString();
+    await db.rest(`calls?id=eq.${t.callId}`, { method: 'PATCH', prefer: 'return=minimal', body: { boosted_until: boostedUntil, fee_payment_id: paymentId } });
+    await markApplied(db, paymentId);
+    return json({ callId: t.callId, boostedUntil }, 200);
+  }
+
+  // ======================= Admin (todo exige rol admin verificado en el servidor) =======================
+  if (a === 'admin') {
+    const adminId = await verifyPrivyUser(request, env, true);
+    if (!(await isAdminUser(adminId, env))) throw new HttpError(403, 'Solo el administrador puede hacer esto.');
+    const db = new Supabase(env);
+
+    const setUserVerified = async (privyId: string, wallet: string | null, verified: boolean) => {
+      const patch = { verified, verified_at: verified ? new Date().toISOString() : null };
+      const updated = await db.rest<unknown[]>(`usuarios?privy_user_id=eq.${enc(privyId)}`, { method: 'PATCH', prefer: 'return=representation', body: patch });
+      if (updated.length === 0 && verified) {
+        await db.rest('usuarios', { method: 'POST', prefer: 'return=minimal', body: { privy_user_id: privyId, wallet_address: wallet, ...patch } });
+      }
+      return updated.length > 0 || verified;
+    };
+    const setTokenVerified = async (mint: string, verified: boolean, note: string | null) => {
+      if (verified) {
+        await db.rest('verified_tokens?on_conflict=mint', {
+          method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: { mint, verified_by: adminId, note },
+        });
+      } else {
+        await db.rest(`verified_tokens?mint=eq.${enc(mint)}`, { method: 'DELETE', prefer: 'return=minimal' });
+      }
+    };
+
+    if (b === 'overview' && method === 'GET') {
+      const [tokens, users, pending, resolved, payments] = await Promise.all([
+        db.rest<{ mint: string; note: string | null; created_at: string }[]>('verified_tokens?select=mint,note,created_at&order=created_at.desc&limit=200'),
+        db.rest<{ privy_user_id: string; username: string | null; wallet_address: string | null }[]>('usuarios?select=privy_user_id,username,wallet_address&verified=eq.true&limit=200'),
+        db.rest<ReqRow[]>(`verification_requests?select=${REQ_COLUMNS}&status=eq.pending&order=created_at.asc&limit=200`),
+        db.rest<ReqRow[]>(`verification_requests?select=${REQ_COLUMNS}&status=neq.pending&order=resolved_at.desc&limit=20`),
+        db.rest<{ id: number; signature: string; user_id: string; wallet: string; kind: string; ref: string; lamports: number; applied: boolean; created_at: string }[]>(
+          'fee_payments?select=id,signature,user_id,wallet,kind,ref,lamports,applied,created_at&order=created_at.desc&limit=5000',
+        ),
+      ]);
+      const byKind: Record<string, { count: number; lamports: number }> = {};
+      let total = 0;
+      for (const p of payments) {
+        const bucket = (byKind[p.kind] ??= { count: 0, lamports: 0 });
+        bucket.count++;
+        bucket.lamports += Number(p.lamports);
+        total += Number(p.lamports);
+      }
+      return json({
+        verifiedTokens: tokens.map((t) => ({ mint: t.mint, note: t.note, createdAt: t.created_at })),
+        verifiedUsers: users.map((u) => ({ userId: u.privy_user_id, username: u.username, wallet: u.wallet_address })),
+        pending: pending.map(mapReq),
+        resolved: resolved.map(mapReq),
+        payments: payments.slice(0, 100).map((p) => ({ id: p.id, signature: p.signature, userId: p.user_id, wallet: p.wallet, kind: p.kind, ref: p.ref, lamports: Number(p.lamports), sol: Number(p.lamports) / LAMPORTS_PER_SOL, applied: p.applied, createdAt: p.created_at })),
+        totals: { count: payments.length, lamports: total, sol: total / LAMPORTS_PER_SOL, byKind },
+      }, 200, { 'cache-control': 'no-store' });
+    }
+
+    if (b === 'tokens' && !c && method === 'POST') {
+      const body = await readJson(request);
+      const mint = str(body.mint, 'mint', { min: 1, max: 64 });
+      if (!BASE58.test(mint)) throw new HttpError(400, 'La dirección (mint) del token no tiene un formato Solana válido.');
+      const verified = body.verified !== false;
+      await setTokenVerified(mint, verified, str(body.note, 'nota', { max: 280 }) || null);
+      return json({ mint, verified });
+    }
+
+    if (b === 'users' && !c && method === 'POST') {
+      const body = await readJson(request);
+      const query = str(body.query, 'usuario', { min: 1, max: 80 });
+      const verified = body.verified !== false;
+      let row: { privy_user_id: string; wallet_address: string | null } | undefined;
+      for (const column of ['privy_user_id', 'username', 'wallet_address']) {
+        const found = await db.rest<{ privy_user_id: string; wallet_address: string | null }[]>(`usuarios?select=privy_user_id,wallet_address&${column}=eq.${enc(query)}&limit=1`);
+        if (found[0]) { row = found[0]; break; }
+      }
+      if (!row && !query.startsWith('did:privy:')) throw new HttpError(404, 'No se encontró ningún usuario con ese id, usuario o wallet.');
+      const privyId = row?.privy_user_id ?? query;
+      await setUserVerified(privyId, row?.wallet_address ?? null, verified);
+      return json({ userId: privyId, verified });
+    }
+
+    if (b === 'requests' && c && /^\d+$/.test(c) && segments[3] && (segments[3] === 'approve' || segments[3] === 'reject') && method === 'POST') {
+      const body = await readJson(request);
+      const id = Number(c);
+      const req = (await db.rest<ReqRow[]>(`verification_requests?select=${REQ_COLUMNS}&id=eq.${id}&limit=1`))[0];
+      if (!req) throw new HttpError(404, 'No existe esa solicitud.');
+      if (req.status !== 'pending') throw new HttpError(409, 'Esa solicitud ya fue resuelta.');
+      const approve = segments[3] === 'approve';
+      if (approve) {
+        if (req.kind === 'token' && req.mint) await setTokenVerified(req.mint, true, str(body.note, 'nota', { max: 280 }) || null);
+        else await setUserVerified(req.user_id, req.wallet, true);
+      }
+      await db.rest(`verification_requests?id=eq.${id}&status=eq.pending`, {
+        method: 'PATCH',
+        prefer: 'return=minimal',
+        body: { status: approve ? 'approved' : 'rejected', resolved_by: adminId, resolved_at: new Date().toISOString(), resolution_note: str(body.note, 'nota', { max: 280 }) || null },
+      });
+      return json({ id, status: approve ? 'approved' : 'rejected' });
+    }
   }
 
   throw new HttpError(404, 'Ruta no encontrada.');

@@ -1,3 +1,13 @@
 # Copia a .dev.vars (ignorado por git) para `npm run pages:dev`.
 SUPABASE_URL=https://TU-PROYECTO.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=
+
+# --- Admin único (comprobado solo en el servidor) ---
+ADMIN_PRIVY_IDS=did:privy:TU_ID
+# ADMIN_WALLETS=TU_WALLET_SOLANA      # requiere PRIVY_APP_SECRET
+# PRIVY_APP_SECRET=
+# --- Comisiones en SOL ---
+TREASURY_WALLET=BCxX3UFEFhyjSgsWAsw5uBmsKEmPQWFxvxs9bpJqmc6p
+# FEE_VERIFICATION_SOL=0.1
+# FEE_LAUNCH_SOL=0.05
+# FEE_BOOST_SOL=0.02

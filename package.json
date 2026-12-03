@@ -8,10 +8,15 @@
     "build": "vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p functions/tsconfig.json --noEmit",
     "pages:dev": "wrangler pages dev dist --port 8788",
-    "pages:deploy": "wrangler pages deploy dist --project-name cleopad"
+    "pages:deploy": "wrangler pages deploy dist --project-name cleopad",
+    "test:e2e": "node test/run-e2e.mjs",
+    "test:migrations": "node test/validate-migrations.mjs"
   },
   "dependencies": {
     "@privy-io/react-auth": "^3.46.0",
+    "@solana-program/memo": "^0.16.0",
+    "@solana-program/system": "^0.16.0",
+    "@solana/kit": "^8.6.0",
     "@tanstack/react-query": "^5.90.0",
     "jose": "^6.1.0",
     "lucide-react": "^0.545.0",
@@ -21,6 +26,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261129.1",
+    "@electric-sql/pglite": "^0.6.1",
     "@tailwindcss/vite": "^4.1.0",
     "@types/node": "^24.0.0",
     "@types/react": "^19.1.0",
