@@ -64,15 +64,18 @@ export function buildCurveConfig(s: CurveSettings) {
 
 // ───────── Conexión y cliente (con RPC de respaldo) ─────────
 function fallbackFetch(env: Env): typeof fetch {
-  const urls = endpoints(env);
+  const urls = [...new Set(endpoints(env))];
   return (async (_input: RequestInfo | URL, init?: RequestInit) => {
     let last: unknown = new Error('sin RPC');
-    for (const url of urls) {
+    // Dos vueltas: los RPC públicos limitan por ráfagas (429) a las IP de Cloudflare; una pausa corta suele bastar.
+    for (const [n, url] of [...urls, ...urls].entries()) {
+      if (n === urls.length) await new Promise((r) => setTimeout(r, 700));
       try {
-        const r = await fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
-        if (r.status === 429 || r.status >= 500) { last = new Error(`RPC HTTP ${r.status}`); continue; }
+        const r = await fetch(url, { ...init, signal: AbortSignal.timeout(8_000) });
+        // 401/403: algunos RPC públicos bloquean las IP de Cloudflare → se prueba el siguiente (antes se devolvía y rompía la curva).
+        if (r.status === 401 || r.status === 403 || r.status === 429 || r.status >= 500) { last = new Error(`RPC HTTP ${r.status}`); console.error('dbc rpc', new URL(url).host, r.status); continue; }
         return r;
-      } catch (e) { last = e; }
+      } catch (e) { last = e; console.error('dbc rpc', new URL(url).host, e instanceof Error ? e.message : e); }
     }
     throw last;
   }) as typeof fetch;
