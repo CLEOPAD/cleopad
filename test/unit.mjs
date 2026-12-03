@@ -114,6 +114,19 @@ try {
   const { PUSH_HOSTS } = wp;
   check('allowlist de servicios push: acepta FCM/Mozilla/Apple/Windows', ['https://fcm.googleapis.com/x/1', 'https://updates.push.services.mozilla.com/wpush/v2/1', 'https://web.push.apple.com/Q1', 'https://wns2-par02p.notify.windows.com/w/?token=1'].every((u) => PUSH_HOSTS.test(u)));
   check('allowlist: rechaza http, IPs, localhost y dominios parecidos', ['http://fcm.googleapis.com/x', 'https://127.0.0.1/x', 'https://evil.com/fcm.googleapis.com/', 'https://googleapis.com.evil.com/x', 'https://169.254.169.254/'].every((u) => !PUSH_HOSTS.test(u)));
+
+  console.log('\n--- Perfil público (nunca un correo) ---');
+  const pub = await bundle('functions/_lib/public-profile.ts', 'public-profile.mjs');
+  const { looksLikeEmail, publicHandle, publicDisplayName, publicAuthor, redactPublicText } = pub;
+  check('detecta correo completo y recortado', looksLikeEmail('sofiamari420@gmail.com') && looksLikeEmail('sofiamari420@gmail....') && looksLikeEmail('user@dominio.co'));
+  check('no confunde un handle de X con un correo', !looksLikeEmail('@CLEOPADapp') && !looksLikeEmail('CLEOPADapp') && !looksLikeEmail('usuario-abc123'));
+  check('prioriza el username del perfil y añade @', publicHandle({ username: 'CLEOPADapp', storedHandle: 'sofiamari420@gmail.com', userId: 'did:privy:cmx7wnzl1027s0gjs8x0gns8j' }) === '@CLEOPADapp');
+  check('si el handle guardado es un correo y no hay perfil, usa alias anónimo', publicHandle({ storedHandle: 'sofiamari420@gmail.com', userId: 'did:privy:mailer' }) === 'usuario-mailer');
+  check('conserva un handle ya válido', publicHandle({ storedHandle: '@alice', userId: 'did:privy:alice' }) === '@alice');
+  check('en la tarjeta del creador, sin username no se inventa un alias', publicDisplayName({ storedHandle: 'sofiamari420@gmail.com' }) === null);
+  const author = publicAuthor({ profile: { privy_user_id: 'did:privy:cmx7wnzl1027s0gjs8x0gns8j', username: 'CLEOPADapp', avatar_url: '/avatars/05.svg' }, storedHandle: 'sofiamari420@gmail.com', userId: 'did:privy:cmx7wnzl1027s0gjs8x0gns8j', founderIds: new Set(['did:privy:cmx7wnzl1027s0gjs8x0gns8j']) });
+  check('autor público: handle, foto e insignia de fundador', author.handle === '@CLEOPADapp' && author.avatarUrl === '/avatars/05.svg' && author.isFounder === true, JSON.stringify(author));
+  check('redacta correos en notificaciones', redactPublicText('sofiamari420@gmail.com publicó una call') === 'un trader publicó una call');
 } finally { rmSync(dir, { recursive: true, force: true }); }
 console.log(failed ? `\n${failed} FALLOS` : '\nTODO OK');
 process.exit(failed ? 1 : 0);

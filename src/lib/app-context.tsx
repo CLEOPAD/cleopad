@@ -11,6 +11,7 @@ export type AppCtx = {
   /** Permisos del rol de equipo (admin: todos; moderador: verify + review). */
   permissions: Permission[];
   avatarUrl: string | null;
+  username: string | null;
   modIds: Set<string>;
   fees: FeeConfig | undefined;
   verifiedTokens: Set<string>;

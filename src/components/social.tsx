@@ -12,6 +12,7 @@ import {
 import { useApp } from '@/lib/app-context';
 import { Skeleton } from '@/components/trade-panel';
 import { FounderBadge, VerifiedBadge } from '@/components/verified';
+import { Avatar } from '@/components/brand';
 import { TokenLogo } from '@/components/coin';
 
 /** Seguir / dejar de seguir a un trader o caller. */
@@ -52,8 +53,9 @@ export function Leaderboard() {
         : q.data.map((r: LeaderRow) => (
           <article key={r.userId} className={`flex items-center gap-3 rounded-2xl border p-3.5 ${r.rank === 1 ? 'border-amber-300/40 bg-amber-300/5 shadow-[0_0_24px_rgba(252,211,77,.12)]' : 'border-zinc-800 bg-zinc-900/70'}`} data-testid={`leader-${r.rank}`}>
             <span className={`grid size-8 shrink-0 place-items-center rounded-full font-mono text-xs font-black ${r.rank === 1 ? 'bg-amber-300 text-zinc-950' : r.rank === 2 ? 'bg-zinc-300 text-zinc-950' : r.rank === 3 ? 'bg-orange-400 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}`}>{r.rank}</span>
+            <Avatar src={r.avatarUrl} seed={r.userId} size={32} founder={Boolean(r.isFounder) || adminIds.has(r.userId)} className="rounded-full" />
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5"><p className="truncate text-sm font-bold text-zinc-100">{r.handle}</p>{adminIds.has(r.userId) ? <FounderBadge compact /> : verifiedUsers.has(r.userId) && <VerifiedBadge size={13} />}</div>
+              <div className="flex items-center gap-1.5"><p className="truncate text-sm font-bold text-zinc-100">{r.handle}</p>{(r.isFounder || adminIds.has(r.userId)) ? <FounderBadge compact /> : verifiedUsers.has(r.userId) && <VerifiedBadge size={13} />}</div>
               <p className="text-[10px] text-zinc-500">{r.calls} calls · {Math.round(r.winRate * 100)}% aciertos{r.best ? ` · mejor ${r.best.symbol ? `$${r.best.symbol}` : ''} ${fmtPct(r.best.pct)}` : ''}</p>
             </div>
             <div className="text-right"><p className={`font-mono text-sm font-black ${r.avgReturnPct >= 0 ? 'text-lime-300' : 'text-red-300'}`}>{fmtPct(r.avgReturnPct)}</p><p className="text-[9px] text-zinc-600">promedio</p></div>

@@ -12,6 +12,8 @@ import { TokenLogo } from '@/components/coin';
 import { copyText } from '@/lib/push';
 import { readImage } from '@/lib/image';
 import { LegalLinks } from '@/components/legal';
+import { Avatar } from '@/components/brand';
+import { FounderBadge } from '@/components/verified';
 
 const sol = (v: number, d = 3) => `${v.toLocaleString('es-ES', { maximumFractionDigits: d })} SOL`;
 const short = (v: string, a = 5, b = 4) => (v.length > a + b + 2 ? `${v.slice(0, a)}…${v.slice(-b)}` : v);
@@ -381,7 +383,7 @@ export function LaunchCard({ mint }: { mint: string }) {
   const links = [l.twitter && { href: l.twitter, label: 'X' }, l.telegram && { href: l.telegram, label: 'Telegram' }, l.website && { href: l.website, label: 'Web' }].filter(Boolean) as { href: string; label: string }[];
   return (
     <section className="mt-4 rounded-2xl border border-lime-300/25 bg-lime-300/5 p-4" data-testid="launch-card">
-      <div className="mb-3 flex items-center justify-between"><LaunchedBadge /><span className="text-[10px] text-zinc-500">por {short(l.creator)}</span></div>
+      <div className="mb-3 flex items-center justify-between"><LaunchedBadge /><span className="flex items-center gap-1.5 text-[10px] text-zinc-500">{(l.creatorHandle || l.creatorAvatar) && <Avatar src={l.creatorAvatar} seed={l.creatorUserId ?? l.creator} size={16} founder={Boolean(l.creatorIsFounder)} className="rounded-full" />}<span>por {l.creatorHandle ?? short(l.creator)}</span>{l.creatorIsFounder && <FounderBadge compact />}</span></div>
       <CurveProgress info={l} big />
       <p className="mt-2 text-[11px] leading-relaxed text-zinc-400">
         {l.migrated ? 'Esta moneda se graduó: ya opera en un pool DAMM v2 con la liquidez bloqueada para siempre.'

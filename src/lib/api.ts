@@ -6,6 +6,7 @@ import { useMutation, useQuery, type UseQueryOptions } from '@tanstack/react-que
 export type LaunchInfo = {
   pool: string; progress: number; migrated: boolean; curveComplete: boolean; creator: string; quoteReserveSol: number; thresholdSol: number; priceSol: number; marketCapSol: number;
   description: string | null; twitter: string | null; telegram: string | null; website: string | null; createdAt: string; imageHidden?: boolean;
+  creatorUserId?: string | null; creatorHandle?: string | null; creatorAvatar?: string | null; creatorIsFounder?: boolean;
 };
 
 export type MarketToken = {
@@ -30,6 +31,8 @@ export type Call = {
   id: number;
   authorId: string;
   authorHandle: string;
+  authorAvatar?: string | null;
+  isFounder?: boolean;
   wallet: string | null;
   text: string;
   tag: string | null;
@@ -43,7 +46,7 @@ export type Call = {
 };
 
 export type CreateCallBody = {
-  authorHandle: string;
+  authorHandle?: string;
   wallet?: string | null;
   text: string;
   tag?: string | null;

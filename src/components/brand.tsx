@@ -13,10 +13,10 @@ export function Logo({ size = 32, word = true }: { size?: number; word?: boolean
   );
 }
 
-/** Avatar redondeado; si no hay imagen (o falla), usa el avatar por defecto estable del usuario. */
-export function Avatar({ src, seed, size = 36, className = '' }: { src?: string | null; seed: string; size?: number; className?: string }) {
+/** Avatar redondeado; si no hay imagen (o falla), usa el de CLEOPAD (fundador) o uno de los 24 por defecto. */
+export function Avatar({ src, seed, size = 36, className = '', founder = false }: { src?: string | null; seed: string; size?: number; className?: string; founder?: boolean }) {
   const [failed, setFailed] = useState(false);
-  const url = !src || failed ? defaultAvatarFor(seed) : src;
+  const url = !src || failed ? (founder ? '/logo.svg' : defaultAvatarFor(seed)) : src;
   return <img src={url} alt="" width={size} height={size} onError={() => setFailed(true)} className={`shrink-0 rounded-2xl object-cover ${className}`} style={{ width: size, height: size }} />;
 }
 

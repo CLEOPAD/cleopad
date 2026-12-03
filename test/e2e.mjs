@@ -763,6 +763,37 @@ if (B2) {
   r = await call2nd('/swap/quote', { method: 'POST', body: { mint: TOK, side: 'buy', amount: '100000000' } }); check('sin tesorería: cotización con comisión 0', r.status === 200 && r.json.feeLamports === '0', JSON.stringify(r));
   r = await call2nd('/verification-requests', { method: 'POST', token: alice, body: { target: 'account', wallet: aliceW, signature: b58(64) } }); check('sin tesorería: pagar -> 503', r.status === 503);
 }
+
+console.log('\n--- Autor público: nunca un correo en calls, ranking ni notificaciones ---');
+const mailer = await sign('did:privy:mailer');
+const mailerW = ADDR;
+r = await call('/calls', { method: 'POST', token: mailer, body: { text: 'Call con correo', authorHandle: 'sofiamari420@gmail.com' } });
+check('publicar con correo como autor: se guarda un alias anónimo', r.status === 201 && r.json.authorHandle === 'usuario-mailer' && !String(r.json.authorHandle).includes('@gmail') && r.json.authorAvatar === null, JSON.stringify(r));
+const mailerCallId = r.json.id;
+r = await call('/profile', { method: 'PUT', token: mailer, body: { wallet_address: mailerW, username: 'CleoTrader', bio: '', avatar_url: '/avatars/03.svg' } });
+check('perfil de prueba guardado', r.status === 200 && r.json.username === 'CleoTrader', JSON.stringify(r));
+r = await call('/calls');
+const mailerCall = (r.json ?? []).find((x) => x.id === mailerCallId);
+check('GET /calls usa el perfil actual (nombre y foto) y no el correo guardado', mailerCall?.authorHandle === '@CleoTrader' && mailerCall?.authorAvatar === '/avatars/03.svg' && !JSON.stringify(mailerCall).includes('@gmail'), JSON.stringify(mailerCall));
+r = await call('/profile', { method: 'PUT', token: adminTok, body: { wallet_address: ADDR, username: 'CLEOPADapp', bio: 'Fundador', avatar_url: '/avatars/05.svg' } });
+check('el fundador puede usar el username reservado CLEOPADapp', r.status === 200 && r.json.username === 'CLEOPADapp', JSON.stringify(r));
+r = await call('/calls', { method: 'POST', token: adminTok, body: { text: 'Lanzamos CLEOPAD', authorHandle: 'sofiamari420@gmail.com' } });
+check('call del fundador: @CLEOPADapp, foto, insignia; jamás el correo', r.status === 201 && r.json.authorHandle === '@CLEOPADapp' && r.json.authorAvatar === '/avatars/05.svg' && r.json.isFounder === true && !JSON.stringify(r.json).includes('@gmail'), JSON.stringify(r));
+const founderCallId = r.json.id;
+r = await call('/calls');
+const founderCall = (r.json ?? []).find((x) => x.id === founderCallId);
+check('el feed muestra al fundador con perfil e isFounder', founderCall?.authorHandle === '@CLEOPADapp' && founderCall?.authorAvatar === '/avatars/05.svg' && founderCall?.isFounder === true, JSON.stringify(founderCall));
+r = await call('/verified/users');
+check('/verified/users incluye al admin en admins', r.status === 200 && (r.json.admins ?? []).includes('did:privy:admin'), JSON.stringify(r.json.admins));
+db.notifications.push({ id: 9001, user_id: 'did:privy:alice', kind: 'follow_call', title: 'sofiamari420@gmail.com publicó una call', body: 'mira sofiamari420@gmail.com', mint: null, read_at: null, created_at: new Date().toISOString() });
+r = await call('/notifications', { token: alice });
+const dirty = (r.json.items ?? []).find((n) => n.id === 9001);
+check('GET /notifications redacta correos del título y el cuerpo', dirty && dirty.title === 'un trader publicó una call' && dirty.body === 'mira un trader' && !JSON.stringify(dirty).includes('@gmail'), JSON.stringify(dirty));
+db.calls.push({ id: 9002, author_id: 'did:privy:mailer', author_handle: 'sofiamari420@gmail.com', wallet: null, text: 'ranking sucio', tag: '$UNO', token_address: LB1, created_at: new Date().toISOString(), price_at_call: 1, token_symbol: 'UNO', boosted_until: null });
+r = await call('/leaderboard?days=1');
+const lbRow = (r.json ?? []).find((x) => x.userId === 'did:privy:mailer');
+check('ranking usa el username del perfil, no el correo guardado', lbRow && lbRow.handle === '@CleoTrader' && lbRow.avatarUrl === '/avatars/03.svg' && !JSON.stringify(lbRow ?? {}).includes('@gmail'), JSON.stringify(lbRow));
+
 await runDbcSuite({ call, check, sign, adminTok, ACCOUNTS, txs, db, PRIVY_WALLETS, SENT, STORED, RPC, b58, TREASURY, HOT: process.env.HOT_ADDRESS, runCron, runCron2: () => runCron(process.env.BASE_CRON2), decodeTx, memoFor, userHash, getBase58Decoder });
 await runSecuritySuite({ call, check, sign, adminTok });
 console.log(failed ? `\n${failed} FALLOS` : '\nTODO OK');

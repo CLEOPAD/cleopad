@@ -5,6 +5,7 @@ import { Supabase } from './supabase';
 import { cached } from './cache';
 import { json, readJson, sha, str } from './http';
 import { privyLinkedWallets, isAdminUser } from './admin';
+import { founderIdsOf, profilesOf, publicDisplayName } from './public-profile';
 import { staffOf } from './roles';
 import { LAMPORTS_PER_SOL, SIGNATURE_RE, payoutWalletOf, requireTreasury, rpcWithFallback, treasuryOf, verifyFeeTransaction } from './fees';
 import { SOL_MINT, referralShareBps, swapFeeBps, usdPrices } from './jupiter';
@@ -33,6 +34,7 @@ const solOf = (l: number) => l / LAMPORTS_PER_SOL;
 export type LaunchInfo = {
   pool: string; progress: number; migrated: boolean; curveComplete: boolean; creator: string; quoteReserveSol: number; thresholdSol: number; priceSol: number; marketCapSol: number;
   description: string | null; twitter: string | null; telegram: string | null; website: string | null; createdAt: string; mine?: boolean; imageHidden?: boolean;
+  creatorUserId?: string | null; creatorHandle?: string | null; creatorAvatar?: string | null; creatorIsFounder?: boolean;
 };
 
 /** Una fila + (si hay) el estado on-chain en vivo → ficha compatible con las listas de tokens de la app + datos de la curva. */
@@ -52,6 +54,32 @@ export function launchItem(row: LaunchRow, view: PoolView | undefined, solUsd: n
       description: row.description, twitter: row.twitter, telegram: row.telegram, website: row.website, createdAt: row.created_at, imageHidden: Boolean(row.image_hidden),
     } satisfies LaunchInfo,
   };
+}
+
+async function attachCreators<T extends { launchpad: LaunchInfo }>(env: Env, db: Supabase, rows: LaunchRow[], items: T[]): Promise<T[]> {
+  if (!rows.length) return items;
+  const profiles = await profilesOf(db, rows.map((r) => r.user_id));
+  const founders = founderIdsOf(env);
+  return items.map((item, i) => {
+    const row = rows[i];
+    if (!row) return item;
+    const profile = profiles.get(row.user_id);
+    return {
+      ...item,
+      launchpad: {
+        ...item.launchpad,
+        creatorUserId: row.user_id,
+        creatorHandle: publicDisplayName({ username: profile?.username }),
+        creatorAvatar: profile?.avatar_url ?? null,
+        creatorIsFounder: founders.has(row.user_id),
+      },
+    };
+  });
+}
+
+async function publicLaunchItem(env: Env, db: Supabase, row: LaunchRow, view: PoolView | undefined, solUsd: number) {
+  const [item] = await attachCreators(env, db, [row], [launchItem(row, view, solUsd)]);
+  return item;
 }
 
 async function solUsdPrice(env: Env): Promise<number> {
@@ -76,7 +104,7 @@ export async function dbcFeed(env: Env, db: Supabase) {
   return cached('dbc:feed', 15, async () => {
     const rows = await liveRows(db);
     const [views, solUsd] = await Promise.all([viewsFor(env, db, rows), solUsdPrice(env)]);
-    const items = rows.map((r) => launchItem(r, views.get(r.pool), solUsd));
+    const items = await attachCreators(env, db, rows, rows.map((r) => launchItem(r, views.get(r.pool), solUsd)));
     const active = items.filter((i) => !i.launchpad.migrated);
     const king = [...active].sort((a, b) => b.launchpad.marketCapSol - a.launchpad.marketCapSol)[0] ?? null;
     return {
@@ -96,7 +124,7 @@ export async function dbcTokenItem(env: Env, db: Supabase | null, mint: string) 
   const row = rows[0];
   if (!row) return null;
   const view = await poolOfMint(env, db, mint).catch(() => null);
-  return { ...launchItem(row, view ?? undefined, await solUsdPrice(env)), decimals: 6, holders: null };
+  return { ...await publicLaunchItem(env, db, row, view ?? undefined, await solUsdPrice(env)), decimals: 6, holders: null };
 }
 
 // ───────── Metadatos del token (JSON estilo Metaplex / Pump) ─────────
@@ -313,7 +341,7 @@ export async function routeDbc(request: Request, env: Env, segments: string[]): 
     await db.rest(`dbc_launches?id=eq.${row.id}`, { method: 'PATCH', prefer: 'return=minimal', body: patch });
     const metadataUpdated = await rewriteMetadata(env, db, row, patch as never, Boolean(row.image_hidden));
     const fresh = (await db.rest<LaunchRow[]>(`dbc_launches?select=${COLUMNS}&id=eq.${row.id}&limit=1`))[0];
-    return json({ ...launchItem(fresh, undefined, await solUsdPrice(env)), metadataUpdated, imageHidden: Boolean(fresh.image_hidden) }, 200, { 'cache-control': 'no-store' });
+    return json({ ...await publicLaunchItem(env, db, fresh, undefined, await solUsdPrice(env)), metadataUpdated, imageHidden: Boolean(fresh.image_hidden) }, 200, { 'cache-control': 'no-store' });
   }
 
   // Moderación básica: un admin o moderador oculta (o vuelve a mostrar) la imagen de una moneda lanzada. La app deja de mostrarla en todas partes (iniciales de color) y los metadatos pasan al logo de CLEOPAD.
@@ -342,7 +370,7 @@ export async function routeDbc(request: Request, env: Env, segments: string[]): 
     if (!SIGNATURE_RE.test(signature) || !B58.test(mint)) throw new HttpError(400, 'Datos del lanzamiento no válidos.');
     const row = (await db.rest<LaunchRow[]>(`dbc_launches?select=${COLUMNS}&mint=eq.${enc(mint)}&user_id=eq.${enc(userId)}&limit=1`))[0];
     if (!row) throw new HttpError(404, 'No encontramos ese lanzamiento en tu cuenta.');
-    if (row.status === 'live') return json({ ...launchItem(row, undefined, await solUsdPrice(env)), already: true });
+    if (row.status === 'live') return json({ ...await publicLaunchItem(env, db, row, undefined, await solUsdPrice(env)), already: true });
     const cfg = await loadConfig(env, db);
     const treasury = requireTreasury(env);
     const appMin = Math.max(0, launchFeeLamports(env) - cfg.poolCreationFeeLamports);
@@ -359,7 +387,7 @@ export async function routeDbc(request: Request, env: Env, segments: string[]): 
     }
     const patch = { status: 'live', signature, confirmed_at: new Date().toISOString(), fee_payment_id: paymentId, quote_reserve_lamports: view.quoteReserveLamports, threshold_lamports: view.thresholdLamports, price_sol: view.priceSol, market_cap_sol: view.marketCapSol, synced_at: new Date().toISOString() };
     await db.rest(`dbc_launches?id=eq.${row.id}&status=eq.pending`, { method: 'PATCH', prefer: 'return=minimal', body: patch });
-    return json({ ...launchItem({ ...row, ...patch, status: 'live' } as LaunchRow, view, await solUsdPrice(env)), paidLamports: paid }, 201);
+    return json({ ...await publicLaunchItem(env, db, { ...row, ...patch, status: 'live' } as LaunchRow, view, await solUsdPrice(env)), paidLamports: paid }, 201);
   }
 
   if (a === 'dbc' && b === 'mine' && method === 'GET') {
@@ -367,7 +395,7 @@ export async function routeDbc(request: Request, env: Env, segments: string[]): 
     const db = new Supabase(env);
     const rows = await db.rest<LaunchRow[]>(`dbc_launches?select=${COLUMNS}&user_id=eq.${enc(userId)}&status=eq.live&order=created_at.desc&limit=50`);
     const [views, solUsd] = await Promise.all([viewsFor(env, db, rows), solUsdPrice(env)]);
-    const items = rows.map((r) => ({ ...launchItem(r, views.get(r.pool), solUsd), creatorUnclaimedSol: solOf(views.get(r.pool)?.creatorUnclaimedLamports ?? n(r.creator_unclaimed_lamports)), wallet: r.wallet }));
+    const items = (await attachCreators(env, db, rows, rows.map((r) => launchItem(r, views.get(r.pool), solUsd)))).map((item, i) => ({ ...item, creatorUnclaimedSol: solOf(views.get(rows[i].pool)?.creatorUnclaimedLamports ?? n(rows[i].creator_unclaimed_lamports)), wallet: rows[i].wallet }));
     return json({ items, creatorUnclaimedSol: items.reduce((x, i) => x + i.creatorUnclaimedSol, 0) }, 200, { 'cache-control': 'no-store' });
   }
   // El creador cobra su parte de las comisiones de trading (la firma él mismo con su wallet).

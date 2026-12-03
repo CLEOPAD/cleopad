@@ -10,6 +10,7 @@ import { owedByReferrer } from './payouts';
 import { json, readJson, sha, str } from './http';
 import { rpcWithFallback, LAMPORTS_PER_SOL, SIGNATURE_RE } from './fees';
 import { privyLinkedWallets } from './admin';
+import { founderIdsOf, profilesOf, publicAuthor, publicHandle, redactPublicText } from './public-profile';
 import { buildDbcSwapTransaction, dbcQuote, poolOfMint } from './dbc';
 import { dbcTokenItem } from './routes-dbc';
 import {
@@ -154,18 +155,21 @@ async function leaderboard(env: Env, days: number) {
     const db = new Supabase(env);
     const rows = await db.rest<LbCall[]>(`calls?select=id,author_id,author_handle,token_address,token_symbol,price_at_call,created_at&created_at=gte.${enc(since)}&price_at_call=not.is.null&order=created_at.desc&limit=1000`);
     const prices = await usdPrices(env, rows.map((r) => r.token_address)).catch(() => new Map<string, number>());
-    const by = new Map<string, { userId: string; handle: string; calls: number; sum: number; wins: number; best: { pct: number; symbol: string | null; mint: string } | null }>();
+    const founders = founderIdsOf(env);
+    const profiles = await profilesOf(db, rows.map((r) => r.author_id));
+    const by = new Map<string, { userId: string; handle: string; avatarUrl: string | null; isFounder: boolean; calls: number; sum: number; wins: number; best: { pct: number; symbol: string | null; mint: string } | null }>();
     for (const r of rows) {
       const now = prices.get(r.token_address); const then = Number(r.price_at_call);
       if (!now || !(then > 0)) continue;
       const pct = ((now - then) / then) * 100;
-      const e = by.get(r.author_id) ?? { userId: r.author_id, handle: r.author_handle, calls: 0, sum: 0, wins: 0, best: null };
+      const author = publicAuthor({ profile: profiles.get(r.author_id), storedHandle: r.author_handle, userId: r.author_id, founderIds: founders });
+      const e = by.get(r.author_id) ?? { userId: r.author_id, handle: author.handle, avatarUrl: author.avatarUrl, isFounder: author.isFounder, calls: 0, sum: 0, wins: 0, best: null };
       e.calls++; e.sum += pct; if (pct > 0) e.wins++;
       if (!e.best || pct > e.best.pct) e.best = { pct, symbol: r.token_symbol, mint: r.token_address };
       by.set(r.author_id, e);
     }
     return [...by.values()]
-      .map((e) => ({ userId: e.userId, handle: e.handle, calls: e.calls, avgReturnPct: e.sum / e.calls, winRate: e.wins / e.calls, best: e.best }))
+      .map((e) => ({ userId: e.userId, handle: e.handle, avatarUrl: e.avatarUrl, isFounder: e.isFounder, calls: e.calls, avgReturnPct: e.sum / e.calls, winRate: e.wins / e.calls, best: e.best }))
       .sort((a, b) => b.avgReturnPct - a.avgReturnPct)
       .slice(0, 50)
       .map((e, i) => ({ rank: i + 1, ...e }));
@@ -189,7 +193,7 @@ export async function enrichCall(env: Env, db: Supabase, call: { id: number; aut
     if (followers.length) {
       await db.rest('notifications', {
         method: 'POST', prefer: 'return=minimal',
-        body: followers.map((f) => ({ user_id: f.follower_id, kind: 'follow_call', title: `${call.author_handle} publicó una call`, body: call.text.slice(0, 200), mint: call.token_address })),
+        body: followers.map((f) => ({ user_id: f.follower_id, kind: 'follow_call', title: `${publicHandle({ storedHandle: call.author_handle, userId: call.author_id })} publicó una call`, body: call.text.slice(0, 200), mint: call.token_address })),
       });
     }
   } catch (e) {
@@ -430,7 +434,7 @@ export async function routeV2(request: Request, env: Env, segments: string[]): P
     if (!b && method === 'GET') {
       await evaluateAlerts(env, db, userId).catch((e) => console.error('alerts', e instanceof Error ? e.message : e));
       const rows = await db.rest<{ id: number; kind: string; title: string; body: string | null; mint: string | null; read_at: string | null; created_at: string }[]>(`notifications?select=id,kind,title,body,mint,read_at,created_at&user_id=eq.${enc(userId)}&order=created_at.desc&limit=50`);
-      return json({ unread: rows.filter((r) => !r.read_at).length, items: rows.map((r) => ({ id: r.id, kind: r.kind, title: r.title, body: r.body, mint: r.mint, read: Boolean(r.read_at), createdAt: r.created_at })) }, 200, { 'cache-control': 'no-store' });
+      return json({ unread: rows.filter((r) => !r.read_at).length, items: rows.map((r) => ({ id: r.id, kind: r.kind, title: redactPublicText(r.title), body: r.body ? redactPublicText(r.body) : r.body, mint: r.mint, read: Boolean(r.read_at), createdAt: r.created_at })) }, 200, { 'cache-control': 'no-store' });
     }
     if (b === 'read' && method === 'POST') {
       await db.rest(`notifications?user_id=eq.${enc(userId)}&read_at=is.null`, { method: 'PATCH', prefer: 'return=minimal', body: { read_at: new Date().toISOString() } });

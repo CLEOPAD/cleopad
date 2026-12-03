@@ -10,6 +10,7 @@ import { staffOf, type Permission } from '../_lib/roles';
 import { referralShareBps } from '../_lib/jupiter';
 
 import { BASE58, RESERVED_MSG, isReservedName, json, limitRecent, readJson, sha, str } from '../_lib/http';
+import { founderIdsOf, profilesOf, publicAuthor, publicHandle } from '../_lib/public-profile';
 import { enrichCall, followingOf, routeV2 } from '../_lib/routes-v2';
 import { routeV3 } from '../_lib/routes-v3';
 import { routeDbc } from '../_lib/routes-dbc';
@@ -32,10 +33,12 @@ type CallRow = {
 
 const CALL_COLUMNS = 'id,author_id,author_handle,wallet,text,tag,token_address,created_at,boosted_until,price_at_call,token_symbol';
 
-const mapCall = (row: CallRow, isLiked: boolean) => ({
+const mapCall = (row: CallRow, isLiked: boolean, author = publicAuthor({ storedHandle: row.author_handle, userId: row.author_id })) => ({
   id: row.id,
   authorId: row.author_id,
-  authorHandle: row.author_handle,
+  authorHandle: author.handle,
+  authorAvatar: author.avatarUrl,
+  isFounder: author.isFounder,
   wallet: row.wallet,
   text: row.text,
   tag: row.tag,
@@ -102,7 +105,11 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
         );
         liked = new Set(mine.map((r) => r.call_id));
       }
-      const mapped = rows.map((row) => mapCall(row, liked.has(row.id)));
+      const founders = founderIdsOf(env);
+      const profiles = await profilesOf(db, rows.map((r) => r.author_id));
+      const mapped = rows.map((row) => mapCall(row, liked.has(row.id), publicAuthor({
+        profile: profiles.get(row.author_id), storedHandle: row.author_handle, userId: row.author_id, founderIds: founders,
+      })));
       // Las calls destacadas (boost vigente) van primero; el resto conserva el orden por fecha.
       mapped.sort((x, y) => Number(y.boosted) - Number(x.boosted));
       return json(mapped, 200, { 'cache-control': 'no-store' });
@@ -116,9 +123,15 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
       const tokenAddress = str(body.tokenAddress, 'dirección', { max: 64 });
       if (tokenAddress && !BASE58.test(tokenAddress)) throw new HttpError(400, 'La dirección del token no tiene un formato Solana válido.');
       const wallet = str(body.wallet, 'wallet', { max: 64 });
-      const handle = str(body.authorHandle, 'autor', { max: 48 }) || `usuario-${userId.slice(-6)}`;
+      const requested = str(body.authorHandle, 'autor', { max: 48 });
       const db = new Supabase(env);
-      if (isReservedName(handle) && !(await staffOf(env, db, userId, request)).role) throw new HttpError(400, RESERVED_MSG);
+      const founders = founderIdsOf(env);
+      const profiles = await profilesOf(db, [userId]);
+      const author = publicAuthor({ profile: profiles.get(userId), storedHandle: requested, userId, founderIds: founders });
+      const handle = author.handle;
+      const profileHandle = publicHandle({ username: profiles.get(userId)?.username, userId });
+      // Si el nombre ya es el del perfil (p. ej. @CLEOPADapp del fundador), no se vuelve a aplicar la reserva.
+      if (isReservedName(handle) && handle !== profileHandle && !(await staffOf(env, db, userId, request)).role) throw new HttpError(400, RESERVED_MSG);
       await limitRecent(db, 'calls', 'author_id', userId, 10 * 60_000, 10, 'Estás publicando muy rápido. Espera unos minutos.');
       const [row] = await db.rest<CallRow[]>('calls', {
         method: 'POST',
@@ -133,9 +146,9 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
         },
       });
       // Precio al publicar (para el ranking de callers) y aviso a seguidores; no bloquea la respuesta.
-      const work = enrichCall(env, db, row);
+      const work = enrichCall(env, db, { ...row, author_handle: handle });
       if (waitUntil) waitUntil(work); else await work;
-      return json(mapCall({ ...row, likes: [{ count: 0 }] }, false), 201);
+      return json(mapCall({ ...row, likes: [{ count: 0 }] }, false, author), 201);
     }
   }
 
