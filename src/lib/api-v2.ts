@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { request } from '@/lib/api';
 
 export type SwapConfig = { feeBps: number; feeMode: 'jupiter' | 'transfer' | 'none'; referralShareBps: number; quickBuySol: number[]; defaultSlippageBps: number };
-export type SwapQuote = { side: 'buy' | 'sell'; mint: string; inAmount: string; outAmount: string; minOut: string; priceImpactPct: number; slippageBps: number; feeLamports: string; feeBps: number; feeMode: string; route: string[] };
+export type SwapQuote = { side: 'buy' | 'sell'; mint: string; inAmount: string; outAmount: string; minOut: string; priceImpactPct: number; slippageBps: number; feeLamports: string; feeBps: number; feeMode: string; route: string[]; onCurve?: boolean; curveComplete?: boolean; partial?: boolean };
 export type SwapBuild = { transaction: string; inAmount: string; outAmount: string; minOut: string; feeLamports: string; feeMode: string };
 export type Trade = { id: number; side: 'buy' | 'sell'; tokenAmount: number; solAmount: number; feeLamports: number; priceSol: number | null };
 export type TokenDetail = { address: string; pairAddress: string; name: string; symbol: string; priceUsd: number; change24h: number; volume24h: number; liquidityUsd: number; marketCap: number | null; imageUrl: string | null; decimals: number; holders: number | null };
@@ -13,7 +13,7 @@ export type Holding = { mint: string; symbol: string; name: string; icon: string
 export type Portfolio = { wallet: string; solPriceUsd: number; sol: { amount: number; usd: number }; holdings: Holding[]; totals: { valueUsd: number; tokensUsd: number; pnlSol: number; pnlUsd: number; investedSol: number; pnlPct: number | null } };
 export type LeaderRow = { rank: number; userId: string; handle: string; calls: number; avgReturnPct: number; winRate: number; best: { pct: number; symbol: string | null; mint: string } | null };
 export type PriceAlert = { id: number; mint: string; symbol: string | null; direction: 'above' | 'below'; targetUsd: number; active: boolean; triggeredAt: string | null; createdAt: string };
-export type Notification = { id: number; kind: 'alert' | 'follow_call' | 'follower' | 'referral' | 'system'; title: string; body: string | null; mint: string | null; read: boolean; createdAt: string };
+export type Notification = { id: number; kind: 'alert' | 'follow_call' | 'follower' | 'referral' | 'system' | 'launch'; title: string; body: string | null; mint: string | null; read: boolean; createdAt: string };
 export type Referrals = { code: string; referredCount: number; shareBps: number; feesGeneratedSol: number; earnedSol: number; paidSol: number; pendingSol: number; hasReferrer: boolean };
 
 const post = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body) });

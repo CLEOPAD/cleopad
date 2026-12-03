@@ -6,7 +6,7 @@ import {
   createAlert, deleteAlert, fetchQuote, fmtSol, fmtUsd, fromRaw, toRaw, useAlerts, usePortfolio, useSafety, useSwapConfig, useTokenDetail,
   type SwapQuote,
 } from '@/lib/api-v2';
-import type { MarketToken } from '@/lib/api';
+import type { LaunchInfo, MarketToken } from '@/lib/api';
 import { useSwapper, type SwapPhase } from '@/lib/trade';
 import { feedback } from '@/lib/feedback';
 import { useApp } from '@/lib/app-context';
@@ -20,7 +20,7 @@ export function Skeleton({ className = '' }: { className?: string }) {
 }
 
 /** Comprar / vender cualquier token de Solana vía Jupiter, firmado con la wallet de Privy. */
-export function TradePanel({ token }: { token: MarketToken }) {
+export function TradePanel({ token, curve }: { token: MarketToken; curve?: LaunchInfo | null }) {
   const { authenticated, login, user } = usePrivy();
   const { wallet, notify } = useApp();
   const queryClient = useQueryClient();
@@ -39,7 +39,8 @@ export function TradePanel({ token }: { token: MarketToken }) {
   const [error, setError] = useState<string | null>(null);
   const [lastSig, setLastSig] = useState<string | null>(null);
 
-  const decimals = detail.data?.decimals ?? null;
+  const decimals = detail.data?.decimals ?? (curve ? 6 : null);
+  const buyClosed = Boolean(curve && curve.curveComplete && !curve.migrated);
   const holding = portfolio.data?.holdings.find((h) => h.mint === token.address);
   const solBalance = portfolio.data?.sol.amount ?? null;
   const rawAmount = useMemo(() => (side === 'buy' ? toRaw(amount, 9) : decimals == null ? null : toRaw(amount, decimals)), [amount, side, decimals]);
@@ -120,14 +121,14 @@ export function TradePanel({ token }: { token: MarketToken }) {
           <div className="flex justify-between"><span className="text-zinc-500">Impacto de precio</span><span className={`font-mono ${quote.priceImpactPct > 5 ? 'text-red-300' : quote.priceImpactPct > 1 ? 'text-amber-300' : 'text-zinc-300'}`}>{quote.priceImpactPct.toFixed(2)}%</span></div>
           <div className="flex justify-between"><span className="text-zinc-500">Comisión CLEOPAD ({feePct}%)</span><span className="font-mono text-zinc-300">{fmtSol(Number(quote.feeLamports) / 1e9, 6)}</span></div>
           {quote.route.length > 0 && <div className="flex justify-between"><span className="text-zinc-500">Ruta</span><span className="truncate pl-4 text-right text-zinc-400">{quote.route.join(' → ')}</span></div>}
-        </> : <p className="text-zinc-600">{quoteError ?? (rawAmount ? 'Cotizando…' : 'Escribe un monto para cotizar con Jupiter.')}</p>}
+        </> : <p className="text-zinc-600">{quoteError ?? (rawAmount ? 'Cotizando…' : (curve && !curve.migrated ? 'Escribe un monto para cotizar en la curva.' : 'Escribe un monto para cotizar con Jupiter.'))}</p>}
       </div>
       {error && <p className="mt-2 flex items-start gap-1.5 text-xs text-red-200" role="alert"><XCircle size={14} className="mt-0.5 shrink-0" />{error}</p>}
       {lastSig && phase === 'done' && <a href={`https://solscan.io/tx/${lastSig}`} target="_blank" rel="noreferrer" className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-lime-300"><CheckCircle2 size={14} /> Swap enviado · ver en Solscan</a>}
-      <button onClick={() => void execute()} disabled={busy || (authenticated && (!quote || insufficient))} className={`mt-3 flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-black transition disabled:cursor-not-allowed disabled:opacity-40 ${side === 'buy' ? 'bg-lime-300 text-zinc-950 shadow-[0_0_24px_rgba(190,242,100,.35)]' : 'bg-fuchsia-400 text-zinc-950 shadow-[0_0_24px_rgba(232,121,249,.35)]'}`} data-testid="button-execute-trade">
-        {busy ? <><LoaderCircle size={15} className="animate-spin" />{phaseLabel[phase]}</> : !authenticated ? 'Conecta tu wallet para operar' : insufficient ? 'Saldo insuficiente' : side === 'buy' ? `Comprar $${token.symbol}` : `Vender $${token.symbol}`}
+      <button onClick={() => void execute()} disabled={busy || buyClosed || (authenticated && (!quote || insufficient))} className={`mt-3 flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-black transition disabled:cursor-not-allowed disabled:opacity-40 ${side === 'buy' ? 'bg-lime-300 text-zinc-950 shadow-[0_0_24px_rgba(190,242,100,.35)]' : 'bg-fuchsia-400 text-zinc-950 shadow-[0_0_24px_rgba(232,121,249,.35)]'}`} data-testid="button-execute-trade">
+        {busy ? <><LoaderCircle size={15} className="animate-spin" />{phaseLabel[phase]}</> : !authenticated ? 'Conecta tu wallet para operar' : buyClosed ? 'Curva llena · graduando…' : insufficient ? 'Saldo insuficiente' : side === 'buy' ? `Comprar $${token.symbol}` : `Vender $${token.symbol}`}
       </button>
-      <p className="mt-2 text-center text-[9px] leading-relaxed text-zinc-600">Ruta de Jupiter · firmas tú con tu wallet de Privy · comisión {feePct}% incluida en la transacción.</p>
+      <p className="mt-2 text-center text-[9px] leading-relaxed text-zinc-600">{curve && !curve.migrated ? 'Curva de bonding de CLEOPAD (Meteora)' : 'Ruta de Jupiter'} · firmas tú con tu wallet de Privy · comisión {feePct}% incluida en la transacción.</p>
     </section>
   );
 }

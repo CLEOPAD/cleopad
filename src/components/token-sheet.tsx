@@ -8,21 +8,26 @@ import { PriceChart } from '@/components/chart';
 import { TokenLogo } from '@/components/coin';
 import { copyText, shareLink } from '@/lib/push';
 import { useTokenDetail } from '@/lib/api-v2';
+import { LaunchCard, LaunchedBadge } from '@/components/launchpad';
+import { useLaunchToken } from '@/lib/api-dbc';
 import { useQueryClient } from '@tanstack/react-query';
 
 const usd = (v: number | null | undefined) => (v == null ? '—' : `$${new Intl.NumberFormat('es-ES', { notation: 'compact', maximumFractionDigits: 2 }).format(v)}`);
 
 /** Detalle del token (hoja inferior): insignia de verificado, solicitud de pago y acción del admin. */
 export function TokenSheet({ token: tokenIn, onClose }: { token: MarketToken | null; onClose: () => void }) {
-  const { verifiedTokens, permissions, fees, authenticated, requestPay, notify } = useApp();
+  const { verifiedTokens, launchedTokens, permissions, fees, authenticated, requestPay, notify } = useApp();
   const isAdmin = permissions.includes('verify'); // admin y moderadores verifican
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   // Desde una call o la cartera llega un token parcial: se completa con el detalle de Jupiter.
   const detail = useTokenDetail(tokenIn && !tokenIn.priceUsd ? tokenIn.address : null);
+  const isLaunched = Boolean(tokenIn && (tokenIn.launchpad || launchedTokens.has(tokenIn.address)));
+  const launch = useLaunchToken(isLaunched && tokenIn ? tokenIn.address : null);
   if (!tokenIn) return null;
   const token: MarketToken = detail.data && !tokenIn.priceUsd ? { ...tokenIn, ...detail.data, imageUrl: detail.data.imageUrl ?? tokenIn.imageUrl } : tokenIn;
   const verified = verifiedTokens.has(token.address);
+  const curve = launch.data?.launchpad ?? token.launchpad ?? null;
 
   const toggle = async () => {
     setBusy(true);
@@ -60,7 +65,7 @@ export function TokenSheet({ token: tokenIn, onClose }: { token: MarketToken | n
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <TokenLogo mint={token.address} symbol={token.symbol} src={token.imageUrl} size={56} verified={verified} />
-            <div className="min-w-0"><div className="flex items-center gap-1.5"><h2 className="truncate font-mono text-lg font-bold text-zinc-100">${token.symbol}</h2>{verified && <VerifiedBadge size={18} />}</div><p className="truncate text-xs text-zinc-500">{token.name}</p></div>
+            <div className="min-w-0"><div className="flex items-center gap-1.5"><h2 className="truncate font-mono text-lg font-bold text-zinc-100">${token.symbol}</h2>{verified && <VerifiedBadge size={18} />}</div><div className="flex items-center gap-1.5"><p className="truncate text-xs text-zinc-500">{token.name}</p>{isLaunched && <LaunchedBadge compact />}</div></div>
           </div>
           <button onClick={onClose} className="grid size-8 place-items-center rounded-full text-zinc-500 hover:bg-zinc-800" aria-label="Cerrar"><X size={17} /></button>
         </div>
@@ -71,8 +76,9 @@ export function TokenSheet({ token: tokenIn, onClose }: { token: MarketToken | n
           <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Volumen 24h</p><p className="mt-1 font-mono text-sm text-zinc-100">{usd(token.volume24h)}</p></div>
           <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Liquidez</p><p className="mt-1 font-mono text-sm text-zinc-100">{usd(token.liquidityUsd)}</p></div>
         </div>
+        {isLaunched && <LaunchCard mint={token.address} />}
         <PriceChart mint={token.address} pair={token.pairAddress || null} />
-        <TradePanel token={token} />
+        <TradePanel token={token} curve={curve} />
         <SafetyCard mint={token.address} />
         <AlertForm token={token} />
         <p className="mt-3 break-all rounded-xl bg-zinc-900 px-3 py-2 font-mono text-[10px] text-zinc-500">{token.address}</p>

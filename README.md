@@ -39,19 +39,44 @@ npm run pages:dev                # http://127.0.0.1:8788  (frontend + /api)
    Variables: `SUPABASE_URL`; secreto `SUPABASE_SERVICE_ROLE_KEY`. Opcional: `SOLANA_RPC_URL` (Helius gratis), `SITE_URL` (URL pública para la imagen OG; en build).
 3. **Privy dashboard** (app `cmx6xq67b00bv0ijs1oct4w30`): añadir el dominio `https://<proyecto>.pages.dev` (y el propio si lo hay) en *Allowed origins*. Opcional: activar identity tokens y guardar `PRIVY_APP_SECRET` en Cloudflare (para el admin automático por email/tesorería).
 
-## Lanzar = borrador (y qué haría falta para una curva de bonding real)
+## Lanzamientos reales: curva de bonding con Meteora DBC
 
-"Lanzar" guarda un borrador en `launch_drafts`; **no crea tokens**. El envío a revisión cobra la comisión y el admin lo revisa.
-No hay API oficial, gratuita y sin clave de pump.fun para crear tokens (PumpPortal es de terceros), así que no se finge.
-Un lanzamiento real con curva de bonding necesitaría:
+La pestaña **Lanzar** crea monedas de verdad en Solana con el programa **Meteora Dynamic Bonding Curve** (`dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN`,
+SDK `@meteora-ag/dynamic-bonding-curve-sdk`). No desplegamos ningún programa propio ni pagamos infraestructura (todo corre en Pages Functions + el Worker de cron).
+El borrador clásico sigue disponible en la pestaña «Borrador».
 
-1. **Programa on-chain**: o integrar el programa de pump.fun (IDL público de `6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P`, instrucción
-   `create` + `buy`), o desplegar uno propio (Anchor) con curva de producto constante virtual, *vault* de SOL, migración automática
-   a un pool (Raydium/PumpSwap/Meteora) al llegar al umbral, y **auditoría de seguridad** (5–30 k USD) antes de mover dinero real.
-2. **Metadata**: subir imagen + JSON (Metaplex Token Metadata) a IPFS/Arweave (Pinata, NFT.Storage o Irys; algunos piden clave/pago).
-3. **Firmas**: el usuario firma con su wallet de Privy la creación (~0.02 SOL de renta + fee) — igual que ya se firman los swaps.
-4. **Comisiones del creador**: con programa propio, el 1 % de cada compra/venta a la tesorería y una parte al creador (como pump.fun 0.30 %).
-5. **Legal**: términos de uso, avisos de riesgo y revisar la regulación de tu país (emisión de activos, KYC si aplica).
+**Config de CLEOPAD (una sola vez).** Una *partner config* on-chain fija la curva: 1 000 000 000 de tokens (6 decimales, sin mint ni freeze authority),
+capitalización inicial ≈ 28 SOL, graduación (≈ 410 SOL de capitalización) al reunir **85 SOL** (configurable con `DBC_MIGRATION_SOL`), comisión de trading con anti-sniper (5 % → 1.5 % en 150 s),
+**30 % de la comisión para el creador** (`DBC_CREATOR_FEE_PCT`), el resto para el partner (CLEOPAD) menos el 20 % del protocolo de Meteora,
+migración a un pool **DAMM v2** y **toda la liquidez bloqueada para siempre** (50 % CLEOPAD / 50 % creador: nadie puede retirarla).
+La config la crea el fundador en **Perfil → Admin → Lanzamientos** con una transacción que firma él (≈ 0.006 SOL de renta; la clave de la config la genera y firma el servidor, y se descarta).
+Su dirección se guarda en Supabase (`dbc_settings`) y/o en la variable `DBC_CONFIG` (la variable manda).
+
+**¿Quién cobra? (honestidad sobre las claves).** La `feeClaimer` es una decisión que se toma al crear la config y no se puede cambiar:
+- **Tesorería** (`BCxX…mc6p`, recomendado): CLEOPAD **no tiene su clave**, así que el cobro es **manual**: el fundador conecta esa wallet en Privy y pulsa «Cobrar comisiones» (firma él).
+- **Wallet de pagos** (`2rqt…Ck9Mc7`): el cron cobra **solo** cada 5–15 min y envía lo cobrado **directo a la tesorería** en la misma transacción (la clave de esa wallet ya vive en el Worker de cron).
+Sin la clave de la tesorería no hay forma de automatizarla; no se finge.
+
+**Cómo cobra CLEOPAD por cada moneda** (`FEE_DBC_LAUNCH_SOL`, 0.05 SOL por defecto):
+1. La curva cobra on-chain una tarifa de creación (`DBC_POOL_CREATION_FEE_SOL`, 0.01 SOL; 90 % para el partner) que **no se puede saltar** aunque alguien llame al programa directamente.
+2. CLEOPAD añade en la misma transacción el resto (0.04 SOL), repartido con la wallet de pagos si el creador llegó por un referido (misma lógica de renta que los demás pagos).
+3. La compra inicial (dev buy, opcional) paga además la comisión de swap (0.5 %).
+4. Todo en **una** transacción que arma el servidor; el creador la firma con su wallet de Privy. El servidor verifica on-chain (pago + memo + que el pool exista y sea de nuestra config) y recién entonces publica la moneda.
+5. Cada swap en la curva paga la comisión de swap de CLEOPAD (0.5 %, con el mismo reparto de referidos) más las comisiones propias de la curva (creador + partner).
+
+**Detección «Lanzado en CLEOPAD».** Se deriva la dirección del pool (`SOL + mint + config`): si existe, nació de nuestra config, aunque se haya creado fuera de la app. El mini-logo aparece en cada lista y en la ficha.
+
+**Trading.** Antes de graduarse, `/swap/quote` y `/swap/build` usan `swap2`/`swapQuote2` del programa (matemática exacta); al graduarse pasan a Jupiter solos.
+**Cron** (`functions/_lib/dbc-run.ts`): sincroniza curvas, avisa al creador («🔥 llenó la curva», «🎓 se graduó»), cobra solo (si la cobradora es la wallet de pagos) y, con `DBC_AUTO_MIGRATE=1`,
+migra a DAMM v2 una curva llena que el *keeper* de Meteora no migró en 10 min (la migración no necesita permiso; la paga la wallet de pagos, unos centésimos de SOL de renta de cuentas).
+
+**Costes (SOL):** config ≈ 0.006 (una vez, la paga el fundador) · crear una moneda ≈ 0.0366 de renta de pool + tarifas (el creador paga ≈ 0.07 SOL con la tarifa de 0.05) ·
+cada compra/venta ≈ renta de ATAs la primera vez. Infraestructura: **$0**.
+
+**Variables** (todas opcionales salvo la config): `DBC_CONFIG`, `FEE_DBC_LAUNCH_SOL`, `DBC_POOL_CREATION_FEE_SOL`, `DBC_MIGRATION_SOL`, `DBC_PCT_ON_MIGRATION`, `DBC_START_FEE_BPS`, `DBC_END_FEE_BPS`,
+`DBC_CREATOR_FEE_PCT`, `DBC_MAX_DEV_BUY_SOL`, `SITE_URL`; solo cron: `DBC_AUTO_MIGRATE`, `DBC_AUTO_CLAIM_MIN_SOL`. Los parámetros de la curva se leen **solo al crear la config**.
+Migración **007** (`dbc_settings`, `dbc_launches`, `dbc_claims`, bucket público `launch-assets` de 1 MB para imagen y metadatos, RLS sin políticas).
+Las monedas son memecoins de alto riesgo; la app lo dice y no da consejo financiero. Revisa los términos legales de tu país antes de abrir al público.
 
 ## Admin único y verificados
 
@@ -172,12 +197,13 @@ Cada token se muestra con su logo redondo (`src/components/coin.tsx`): símbolo 
 npm run typecheck && npm run build
 npm run test:unit         # reparto de comisiones (renta) + Web Push (cifrado y firma VAPID)
 npm run test:live         # simulación en mainnet (nada se envía) de la regla de renta
-npm run test:migrations   # PGlite: aplica 001…005 dos veces y prueba restricciones, RLS sin políticas
+npm run test:migrations   # PGlite: aplica 001…007 dos veces y prueba restricciones, RLS sin políticas
+npm run test:dbc          # simulación en MAINNET (nada se envía): config, pool, lanzamiento, swap, cobro y migración de DBC
 npm run test:e2e          # arranca wrangler (Pages + Worker de cron) con mocks de Supabase/Privy/RPC/Jupiter (necesita `npm run build`)
 node test/tx-build.mjs    # la transacción de comisión (transferencia + memo) se arma bien
 ```
 
 ## Vista previa para capturas (sin Privy real)
 
-`node preview/screenshots.mjs` (`preview/screenshots-v2.mjs` → `/workspace/cleopad-review/v2/`, `preview/screenshots-v3.mjs` → `/workspace/cleopad-review/v3/`) compila una variante con `VITE_MOCK=1` (Privy y la wallet simulados, **solo** en `preview/`) y
+`node preview/screenshots.mjs` (`preview/screenshots-v2.mjs` → `/workspace/cleopad-review/v2/`, `preview/screenshots-v3.mjs` → `/workspace/cleopad-review/v3/`, `preview/screenshots-v5.mjs` → `/workspace/cleopad-review/v5/`) compila una variante con `VITE_MOCK=1` (Privy y la wallet simulados, **solo** en `preview/`) y
 captura pantallas de 390×844 con datos de ejemplo. El login real de Privy y el pago real on-chain no se pueden probar sin dominio permitido en Privy ni fondos.

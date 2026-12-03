@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, Check, Coins, Crown, LoaderCircle, ShieldCheck, ShieldOff, UserPlus, Users, Wallet, X } from 'lucide-react';
 import { adminAddStaff, adminRemoveStaff } from '@/lib/api-v3';
+import { LaunchAdmin } from '@/components/admin-launch';
 import {
   adminResolveRequest,
   adminSetTokenVerified,
@@ -14,7 +15,7 @@ import { useApp } from '@/lib/app-context';
 import { VerifiedBadge } from '@/components/verified';
 import { TokenLogo } from '@/components/coin';
 
-type Tab = 'solicitudes' | 'verificados' | 'pagos' | 'equipo';
+type Tab = 'solicitudes' | 'verificados' | 'pagos' | 'lanzamientos' | 'equipo';
 const short = (v: string, a = 6, b = 5) => (v.length > a + b + 2 ? `${v.slice(0, a)}…${v.slice(-b)}` : v);
 const when = (iso: string) => new Date(iso).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' });
 const KIND_LABEL: Record<string, string> = { verification: 'Verificación', launch: 'Envío de borrador', boost: 'Boost de call' };
@@ -54,7 +55,7 @@ export function AdminPanel() {
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: 'solicitudes', label: 'Solicitudes', count: data?.pending.length },
     { id: 'verificados', label: 'Verificados' },
-    ...(canFinance ? [{ id: 'pagos' as Tab, label: 'Pagos' }] : []),
+    ...(canFinance ? [{ id: 'pagos' as Tab, label: 'Pagos' }, { id: 'lanzamientos' as Tab, label: 'Lanzamientos' }] : []),
     ...(canRoles ? [{ id: 'equipo' as Tab, label: 'Equipo', count: data?.staff?.length }] : []),
   ];
 
@@ -102,6 +103,8 @@ export function AdminPanel() {
             </article>
           ))
         )}
+
+        {tab === 'lanzamientos' && canFinance && <LaunchAdmin />}
 
         {data && tab === 'verificados' && (<>
           <form onSubmit={(e) => { e.preventDefault(); void run('tok', () => adminSetTokenVerified(mint.trim(), true), 'Token verificado').then(() => setMint('')); }} className="space-y-2 rounded-2xl border border-zinc-800 bg-zinc-950/70 p-3.5">

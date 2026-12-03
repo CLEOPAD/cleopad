@@ -12,6 +12,7 @@ import { referralShareBps } from '../_lib/jupiter';
 import { BASE58, json, readJson, sha, str } from '../_lib/http';
 import { enrichCall, followingOf, routeV2 } from '../_lib/routes-v2';
 import { routeV3 } from '../_lib/routes-v3';
+import { routeDbc } from '../_lib/routes-dbc';
 import { hotWalletBalance, owedByReferrer, payoutAddress, payoutConfig } from '../_lib/payouts';
 
 type CallRow = {
@@ -595,6 +596,8 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
     }
   }
 
+  const dbc = await routeDbc(request, env, segments);
+  if (dbc) return dbc;
   const v3 = await routeV3(request, env, segments);
   if (v3) return v3;
   const v2 = await routeV2(request, env, segments);

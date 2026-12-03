@@ -12,6 +12,7 @@ const sign = (sub, { aud = APP, iss = 'privy.io', exp = '1h', ...claims } = {}) 
   new SignJWT(claims).setProtectedHeader({ alg: 'ES256', kid: 'k1' }).setSubject(sub).setIssuer(iss).setAudience(aud).setIssuedAt().setExpirationTime(exp).sign(privateKey);
 
 import { createHash, randomBytes } from 'node:crypto';
+import { runDbcSuite } from './e2e-dbc.mjs';
 
 const TABLES = {
   calls: { id: true, defaults: { boosted_until: null } },
@@ -32,6 +33,9 @@ const TABLES = {
   cron_runs: { unique: ['task'] },
   staff_roles: { unique: ['user_id'] },
   token_logos: { unique: ['mint'] },
+  dbc_launches: { id: true, unique: ['mint'], defaults: { status: 'pending', creation_fee_claimed: false, curve_complete: false, migrated: false, quote_reserve_lamports: 0, threshold_lamports: 0, partner_unclaimed_lamports: 0, creator_unclaimed_lamports: 0, completed_at: null, migrated_at: null, migration_attempted_at: null, confirmed_at: null, price_sol: null, market_cap_sol: null } },
+  dbc_settings: { unique: ['key'] },
+  dbc_claims: { id: true, unique: ['signature'] },
   push_subscriptions: { unique: ['endpoint'] },
 };
 const db = Object.fromEntries(Object.keys(TABLES).map((t) => [t, []]));
@@ -81,8 +85,9 @@ const VIEWS = {
   platform_fee_totals: () => { const t = db.trades.filter((x) => Number(x.fee_lamports) > 0); return [{ swaps: t.length, fee_lamports: t.reduce((a, x) => a + Number(x.fee_lamports), 0) }]; },
 };
 const HITS = {}; const GECKO_IMG = {}; const TOKENLIST_OK = new Set();
+const STORED = []; // objetos subidos al bucket launch-assets
 const SENT = []; // transacciones enviadas por el cron (base64)
-const RPC = { hotAddress: process.env.HOT_ADDRESS ?? '', hotBalance: 5_000_000_000, sendMode: 'confirm', blockHeight: 1000, confirmed: new Set() };
+const RPC = { simErr: null, hotAddress: process.env.HOT_ADDRESS ?? '', hotBalance: 5_000_000_000, sendMode: 'confirm', blockHeight: 1000, confirmed: new Set() };
 const mock = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const send = (code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(body === undefined ? '' : JSON.stringify(body)); };
@@ -99,22 +104,26 @@ const mock = http.createServer(async (req, res) => {
   if (url.pathname.startsWith('/dex/')) HITS.dex = (HITS.dex ?? 0) + 1;
   if (url.pathname.startsWith('/dex/')) return send(200, DEX_PAIRS[url.pathname.split('/').pop()] ?? []);
   if (url.pathname === '/rpc') { // Solana RPC simulado
-    const { method, params } = JSON.parse(raw); rpcLog.push(method);
-    if (method === 'getAccountInfo') return send(200, { jsonrpc: '2.0', id: 1, result: { value: ACCOUNTS[params[0]] ?? null } });
-    if (method === 'getMultipleAccounts') return send(200, { jsonrpc: '2.0', id: 1, result: { value: params[0].map((k) => ACCOUNTS[k] ?? null) } });
-    if (method === 'getTransaction') return send(200, { jsonrpc: '2.0', id: 1, result: txs.get(params[0]) ?? null });
-    if (method === 'getLatestBlockhash') return send(200, { jsonrpc: '2.0', id: 1, result: { value: { blockhash: 'EkSnNWid2cvwEVnVx9aBqawnmiCNiDgp3gUdkDPTKN1N', lastValidBlockHeight: 1234 } } });
-    if (method === 'getBalance') return send(200, { jsonrpc: '2.0', id: 1, result: { value: params[0] === RPC.hotAddress ? RPC.hotBalance : 5_000_000_000 } });
-    if (method === 'getBlockHeight') return send(200, { jsonrpc: '2.0', id: 1, result: RPC.blockHeight });
+    const { method, params, id: rid } = JSON.parse(raw); rpcLog.push(method);
+    if (method === 'getAccountInfo') return send(200, { jsonrpc: '2.0', id: rid, result: { context: { slot: 1 }, value: ACCOUNTS[params[0]] ?? null } });
+    if (method === 'getMultipleAccounts') return send(200, { jsonrpc: '2.0', id: rid, result: { context: { slot: 1 }, value: params[0].map((k) => ACCOUNTS[k] ?? null) } });
+    if (method === 'getTransaction') return send(200, { jsonrpc: '2.0', id: rid, result: txs.get(params[0]) ?? null });
+    if (method === 'getLatestBlockhash') return send(200, { jsonrpc: '2.0', id: rid, result: { context: { slot: 1 }, value: { blockhash: 'EkSnNWid2cvwEVnVx9aBqawnmiCNiDgp3gUdkDPTKN1N', lastValidBlockHeight: 1234 } } });
+    if (method === 'getBalance') return send(200, { jsonrpc: '2.0', id: rid, result: { value: params[0] === RPC.hotAddress ? RPC.hotBalance : 5_000_000_000 } });
+    if (method === 'simulateTransaction') return send(200, { jsonrpc: '2.0', id: rid, result: { context: { slot: 1 }, value: { err: RPC.simErr, logs: ['simulado'], unitsConsumed: 1000, accounts: null } } });
+    if (method === 'getMinimumBalanceForRentExemption') return send(200, { jsonrpc: '2.0', id: rid, result: 2_039_280 });
+    if (method === 'getEpochInfo') return send(200, { jsonrpc: '2.0', id: rid, result: { epoch: 700, slotIndex: 1, slotsInEpoch: 432000, absoluteSlot: 1000, blockHeight: 1000 } });
+    if (method === 'getSlot') return send(200, { jsonrpc: '2.0', id: rid, result: 1000 });
+    if (method === 'getBlockHeight') return send(200, { jsonrpc: '2.0', id: rid, result: RPC.blockHeight });
     if (method === 'sendTransaction') {
-      if (RPC.sendMode === 'error') return send(200, { jsonrpc: '2.0', id: 1, error: { message: 'simulación fallida (prueba)' } });
+      if (RPC.sendMode === 'error') return send(200, { jsonrpc: '2.0', id: rid, error: { message: 'simulación fallida (prueba)' } });
       SENT.push(params[0]);
       const sig = getBase58Decoder().decode(getTransactionDecoder().decode(Buffer.from(params[0], 'base64')).signatures[RPC.hotAddress]);
       if (RPC.sendMode === 'confirm') RPC.confirmed.add(sig);
-      return send(200, { jsonrpc: '2.0', id: 1, result: sig });
+      return send(200, { jsonrpc: '2.0', id: rid, result: sig });
     }
-    if (method === 'getSignatureStatuses') return send(200, { jsonrpc: '2.0', id: 1, result: { value: params[0].map((sg) => (RPC.confirmed.has(sg) ? { confirmationStatus: 'confirmed', err: null } : null)) } });
-    return send(200, { jsonrpc: '2.0', id: 1, error: { message: 'método no simulado' } });
+    if (method === 'getSignatureStatuses') return send(200, { jsonrpc: '2.0', id: rid, result: { value: params[0].map((sg) => (RPC.confirmed.has(sg) ? { confirmationStatus: 'confirmed', err: null } : null)) } });
+    return send(200, { jsonrpc: '2.0', id: rid, error: { message: 'método no simulado' } });
   }
   if (url.pathname.startsWith('/api/v1/users/')) { // API REST de Privy simulada (wallets vinculadas)
     const expected = `Basic ${Buffer.from(`${APP}:testsecret`).toString('base64')}`;
@@ -127,6 +136,7 @@ const mock = http.createServer(async (req, res) => {
   }
   if (req.headers.apikey !== 'testkey') return send(401, { message: 'bad key' });
   if (url.pathname.startsWith('/storage/v1/object/avatars/')) return send(200, { Key: 'ok', bytes: raw.length });
+  if (url.pathname.startsWith('/storage/v1/object/launch-assets/')) { STORED.push({ path: url.pathname.split('/launch-assets/')[1], type: req.headers['content-type'], bytes: raw.length, text: String(req.headers['content-type']).includes('json') ? raw.toString() : null }); return send(200, { Key: 'ok', bytes: raw.length }); }
   const table = url.pathname.replace('/rest/v1/', '');
   const view = VIEWS[table]; if (view && req.method !== 'GET') return send(405, {});
   const rows = view ? view() : db[table]; const cfg = TABLES[table]; if (!rows) return send(404, { code: 'PGRST205' });
@@ -751,5 +761,6 @@ if (B2) {
   r = await call2nd('/swap/quote', { method: 'POST', body: { mint: TOK, side: 'buy', amount: '100000000' } }); check('sin tesorería: cotización con comisión 0', r.status === 200 && r.json.feeLamports === '0', JSON.stringify(r));
   r = await call2nd('/verification-requests', { method: 'POST', token: alice, body: { target: 'account', wallet: aliceW, signature: b58(64) } }); check('sin tesorería: pagar -> 503', r.status === 503);
 }
+await runDbcSuite({ call, check, sign, adminTok, ACCOUNTS, txs, db, PRIVY_WALLETS, SENT, STORED, RPC, b58, TREASURY, HOT: process.env.HOT_ADDRESS, runCron, decodeTx, memoFor, userHash, getBase58Decoder });
 console.log(failed ? `\n${failed} FALLOS` : '\nTODO OK');
 mock.close(); process.exit(failed ? 1 : 0);

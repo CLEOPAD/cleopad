@@ -70,6 +70,30 @@ export interface Env {
   /** Solo pruebas locales: base alternativa de GeckoTerminal (gráficos). */
   GECKOTERMINAL_API_URL?: string;
   TOKENLIST_BASE_URL?: string;
+  // ---- Lanzamientos reales: Meteora Dynamic Bonding Curve (DBC) ----
+  /** Dirección de la config DBC de CLEOPAD (la crea UNA vez el fundador desde Admin → Lanzamientos; también se guarda en Supabase). */
+  DBC_CONFIG?: string;
+  /** Total que paga quien lanza una moneda, en SOL (incluye la tarifa de creación de la curva). Por defecto 0.05. */
+  FEE_DBC_LAUNCH_SOL?: string;
+  /** Tarifa de creación que cobra la propia curva on-chain (se fija al crear la config; 90 % para CLEOPAD). Por defecto 0.01 SOL. */
+  DBC_POOL_CREATION_FEE_SOL?: string;
+  /** SOL a reunir en la curva para graduar (migrar a DAMM v2). Por defecto 85 (como Pump.fun). */
+  DBC_MIGRATION_SOL?: string;
+  /** % del suministro que queda para la liquidez al graduar. Por defecto 20.7 (≈ Pump.fun). */
+  DBC_PCT_ON_MIGRATION?: string;
+  /** Comisión de trading al inicio (anti-sniper) y final, en bps. Por defecto 500 → 150. */
+  DBC_START_FEE_BPS?: string;
+  DBC_END_FEE_BPS?: string;
+  /** % de la comisión de trading (sin protocolo) que se lleva el creador de la moneda. Por defecto 30. */
+  DBC_CREATOR_FEE_PCT?: string;
+  /** Tope de compra inicial del creador (dev buy), en SOL. Por defecto 5. */
+  DBC_MAX_DEV_BUY_SOL?: string;
+  /** URL pública de la app (metadatos de los tokens y perfil de socio en Meteora). */
+  SITE_URL?: string;
+  /** Cron: si es "1", migra a DAMM v2 una curva completa que el keeper de Meteora no migró en 10 min (paga la wallet de pagos). */
+  DBC_AUTO_MIGRATE?: string;
+  /** Cron: mínimo de comisiones DBC a cobrar automáticamente, en SOL (solo si la wallet de pagos es la feeClaimer). Por defecto 0.02. */
+  DBC_AUTO_CLAIM_MIN_SOL?: string;
   /** Solo pruebas locales: base alternativa de DexScreener. */
   DEXSCREENER_API_URL?: string;
 }

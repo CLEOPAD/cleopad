@@ -22,6 +22,8 @@ VAPID_SUBJECT = "mailto:sofiamari420@gmail.com"
 # PAYOUT_MAX_SOL_PER_DAY = "1"
 # PAYOUT_RESERVE_SOL = "0.01"
 # SWAP_FEE_BPS / REFERRAL_SHARE_BPS: deben ser IGUALES que en el proyecto de Pages.
+# Lanzamientos DBC (opcionales): DBC_CONFIG (igual que en Pages; si falta se lee de Supabase), DBC_AUTO_MIGRATE = "1" (respaldo de graduación),
+# DBC_AUTO_CLAIM_MIN_SOL = "0.02" (cobro automático; solo actúa si la feeClaimer de la config es la wallet de pagos).
 
 # Secretos (wrangler secret put <NOMBRE> --config workers/cron/wrangler.toml):
 #   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, PAYOUT_WALLET_SECRET, VAPID_PRIVATE_KEY,

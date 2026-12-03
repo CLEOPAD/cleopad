@@ -48,8 +48,15 @@ export function VerifiedDot({ size }: { size: number }) {
   );
 }
 
-export function TokenLogo({ mint, symbol, src, size = 40, verified, className = '' }: { mint?: string | null; symbol: string; src?: string | null; size?: number; verified?: boolean; className?: string }) {
-  const { verifiedTokens } = useApp();
+/** Mini-logo de CLEOPAD abajo a la izquierda: «Lanzado en CLEOPAD». */
+export function LaunchedDot({ size }: { size: number }) {
+  const d = Math.max(14, Math.round(size * 0.4));
+  return <img src="/logo.svg" alt="Lanzado en CLEOPAD" title="Lanzado en CLEOPAD" width={d} height={d} className="absolute -bottom-0.5 -left-0.5 rounded-[5px] ring-2 ring-[#0d0d0f]" style={{ width: d, height: d }} data-testid="logo-launched" />;
+}
+
+export function TokenLogo({ mint, symbol, src, size = 40, verified, launched, className = '' }: { mint?: string | null; symbol: string; src?: string | null; size?: number; verified?: boolean; launched?: boolean; className?: string }) {
+  const { verifiedTokens, launchedTokens } = useApp();
+  const isLaunched = size >= 28 && (launched ?? (mint ? launchedTokens.has(mint) : false));
   const isVerified = verified ?? (mint ? verifiedTokens.has(mint) : false);
   const stages = useMemo(() => {
     const list: string[] = [];
@@ -73,6 +80,7 @@ export function TokenLogo({ mint, symbol, src, size = 40, verified, className = 
           : <InitialsCircle seed={mint ?? symbol} symbol={symbol} size={size} />}
       </span>
       {isVerified && <VerifiedDot size={size} />}
+      {isLaunched && <LaunchedDot size={size} />}
     </span>
   );
 }

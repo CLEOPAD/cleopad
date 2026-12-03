@@ -48,7 +48,7 @@ export function requireTreasury(env: Env): string {
 /** Memo que une el pago a un usuario y a un objetivo concreto: nadie puede reclamar el pago de otro. */
 export const feeMemo = (kind: FeeKind, ref: string, userHash: string) => `cleopad:${kind}:${ref}:${userHash}`;
 
-function endpoints(env: Env): string[] {
+export function endpoints(env: Env): string[] {
   const own = env.SOLANA_RPC_URL ? [env.SOLANA_RPC_URL] : [];
   return env.SOLANA_RPC_STRICT === '1' && own.length ? own : [...own, ...PUBLIC_RPCS];
 }

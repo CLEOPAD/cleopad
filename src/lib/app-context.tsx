@@ -14,6 +14,8 @@ export type AppCtx = {
   modIds: Set<string>;
   fees: FeeConfig | undefined;
   verifiedTokens: Set<string>;
+  /** Mints lanzados en CLEOPAD (insignia «Lanzado en CLEOPAD»). */
+  launchedTokens: Set<string>;
   verifiedUsers: Set<string>;
   adminIds: Set<string>;
   requestPay: (request: PayRequest) => void;

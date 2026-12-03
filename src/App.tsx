@@ -73,6 +73,9 @@ import { FounderBadge, VerifiedBadge } from '@/components/verified';
 import { PayDialog, type PayRequest } from '@/components/pay-dialog';
 import { TokenSheet } from '@/components/token-sheet';
 import { AdminPanel } from '@/components/admin-panel';
+import { LaunchpadPage, LaunchFeedView } from '@/components/launchpad';
+import { request } from '@/lib/api';
+import { useLaunchedMints, type LaunchToken } from '@/lib/api-dbc';
 import { Avatar, AvatarPicker, Logo } from '@/components/brand';
 import { CoinRow, TokenLogo } from '@/components/coin';
 import { Onboarding } from '@/components/onboarding';
@@ -308,7 +311,7 @@ function Watchlist({ authenticated, userId }: { authenticated: boolean; userId: 
 function Explore({ setTab, notify, userId, authenticated }: { setTab: (tab: Tab) => void; notify: (message: string) => void; userId: string | null; authenticated: boolean }) {
   const market = useGetExploreTokens({ query: { refetchInterval: 20_000, staleTime: 10_000 } });
   const { verifiedTokens } = useApp();
-  const [filter, setFilter] = useState<'todos' | 'nuevos' | 'subiendo' | 'volumen' | 'verificados'>('todos');
+  const [filter, setFilter] = useState<'todos' | 'nuevos' | 'subiendo' | 'volumen' | 'verificados' | 'lanzados'>('todos');
   const data = market.data ?? [];
   const totalVolume = data.reduce((sum, token) => sum + token.volume24h, 0);
   const DAY_MS = 24 * 3600_000;
@@ -320,7 +323,7 @@ function Explore({ setTab, notify, userId, authenticated }: { setTab: (tab: Tab)
     if (filter === 'verificados') return list.filter((t) => verifiedTokens.has(t.address));
     return list;
   }, [data, filter, verifiedTokens, DAY_MS]);
-  const chips: { id: typeof filter; label: string }[] = [{ id: 'todos', label: 'Todos' }, { id: 'nuevos', label: '🆕 Nuevos' }, { id: 'subiendo', label: '🔥 Subiendo' }, { id: 'volumen', label: '💧 Volumen' }, { id: 'verificados', label: '✔ Verificados' }];
+  const chips: { id: typeof filter; label: string }[] = [{ id: 'todos', label: 'Todos' }, { id: 'lanzados', label: '🚀 Lanzados en CLEOPAD' }, { id: 'nuevos', label: '🆕 Nuevos' }, { id: 'subiendo', label: '🔥 Subiendo' }, { id: 'volumen', label: '💧 Volumen' }, { id: 'verificados', label: '✔ Verificados' }];
   return <div className="space-y-7">
     <InstallBanner />
     <section className="pt-2"><div className="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-lime-300"><span className="size-1.5 animate-pulse-dot rounded-full bg-lime-300" /> Terminal social</div><h1 className="max-w-[340px] text-[38px] font-black leading-[.95] tracking-[-0.065em] text-zinc-100">Descubre antes<br /><span className="neon-text">que el mercado.</span></h1><p className="mt-4 max-w-[310px] text-sm leading-relaxed text-zinc-500">Pares nuevos de Solana, datos claros y una comunidad que se mueve rápido.</p></section>
@@ -328,8 +331,8 @@ function Explore({ setTab, notify, userId, authenticated }: { setTab: (tab: Tab)
     <TopCoins tokens={data} loading={market.isLoading} />
     <Watchlist authenticated={authenticated} userId={userId} />
     <div className="grid grid-cols-2 gap-2"><StatPill icon={Search} value={market.isLoading ? '…' : String(data.length)} label="Pares activos" /><StatPill icon={TrendingUp} value={market.isLoading ? '…' : formatUsd(totalVolume)} label="Volumen 24h" /></div>
-    <section><div className="mb-3"><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-lime-300">Radar de hoy</p><h2 className="mt-1 text-xl font-bold tracking-tight text-zinc-100">Tokens nuevos y en movimiento</h2></div><div className="scrollbar-hide -mx-4 mb-3 flex gap-1.5 overflow-x-auto px-4" role="tablist" aria-label="Filtros del radar">{chips.map((c) => <button key={c.id} role="tab" aria-selected={filter === c.id} onClick={() => { feedback.tap(); setFilter(c.id); }} className={`shrink-0 rounded-full border px-3.5 py-2 text-xs font-bold transition ${filter === c.id ? 'border-lime-300 bg-lime-300 text-zinc-950' : 'border-zinc-800 bg-zinc-900/70 text-zinc-400'}`} data-testid={`chip-${c.id}`}>{c.label}</button>)}</div><TokenFeed tokens={filtered} isLoading={market.isLoading} isFetching={market.isFetching} error={market.error} refetch={() => void market.refetch()} notify={notify} userId={userId} authenticated={authenticated} title="Radar" /></section>
-    <section className="relative overflow-hidden rounded-2xl border border-lime-300/25 bg-lime-300 p-5 text-zinc-950"><div className="absolute -right-8 -top-8 size-36 rounded-full border-[18px] border-zinc-950/10" /><div className="relative"><div className="mb-5 flex items-center justify-between"><div className="grid size-9 place-items-center rounded-xl bg-zinc-950 text-lime-300"><Rocket size={18} /></div><span className="rounded-full bg-zinc-950/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider">Borrador primero</span></div><h2 className="max-w-[280px] text-2xl font-black leading-tight tracking-[-0.04em]">Prepara tu proyecto.</h2><p className="mt-2 max-w-[270px] text-sm leading-relaxed text-zinc-800">Guarda una ficha de lanzamiento. No crea un token ni gasta fondos.</p><button onClick={() => setTab('lanzar')} className="mt-5 flex items-center gap-2 rounded-xl bg-zinc-950 px-4 py-3 text-xs font-bold text-lime-300 transition hover:bg-zinc-800" data-testid="button-cta-launch">Guardar borrador <ArrowUpRight size={15} /></button></div></section>
+    <section><div className="mb-3"><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-lime-300">Radar de hoy</p><h2 className="mt-1 text-xl font-bold tracking-tight text-zinc-100">Tokens nuevos y en movimiento</h2></div><div className="scrollbar-hide -mx-4 mb-3 flex gap-1.5 overflow-x-auto px-4" role="tablist" aria-label="Filtros del radar">{chips.map((c) => <button key={c.id} role="tab" aria-selected={filter === c.id} onClick={() => { feedback.tap(); setFilter(c.id); }} className={`shrink-0 rounded-full border px-3.5 py-2 text-xs font-bold transition ${filter === c.id ? 'border-lime-300 bg-lime-300 text-zinc-950' : 'border-zinc-800 bg-zinc-900/70 text-zinc-400'}`} data-testid={`chip-${c.id}`}>{c.label}</button>)}</div>{filter === 'lanzados' ? <LaunchFeedView onCreate={() => setTab('lanzar')} /> : <TokenFeed tokens={filtered} isLoading={market.isLoading} isFetching={market.isFetching} error={market.error} refetch={() => void market.refetch()} notify={notify} userId={userId} authenticated={authenticated} title="Radar" />}</section>
+    <section className="relative overflow-hidden rounded-2xl border border-lime-300/25 bg-lime-300 p-5 text-zinc-950"><div className="absolute -right-8 -top-8 size-36 rounded-full border-[18px] border-zinc-950/10" /><div className="relative"><div className="mb-5 flex items-center justify-between"><div className="grid size-9 place-items-center rounded-xl bg-zinc-950 text-lime-300"><Rocket size={18} /></div><span className="rounded-full bg-zinc-950/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider">Curva real en Solana</span></div><h2 className="max-w-[280px] text-2xl font-black leading-tight tracking-[-0.04em]">Lanza tu moneda.</h2><p className="mt-2 max-w-[270px] text-sm leading-relaxed text-zinc-800">Nombre, imagen y listo: tu moneda cotiza en 1 minuto con liquidez bloqueada y comisiones para ti.</p><button onClick={() => setTab('lanzar')} className="mt-5 flex items-center gap-2 rounded-xl bg-zinc-950 px-4 py-3 text-xs font-bold text-lime-300 transition hover:bg-zinc-800" data-testid="button-cta-launch">Lanzar ahora <ArrowUpRight size={15} /></button></div></section>
   </div>;
 }
 
@@ -741,12 +744,20 @@ function AppShell() {
   const feesQuery = useFees();
   const verifiedTokensQuery = useVerifiedTokens();
   const verifiedUsersQuery = useVerifiedUsers();
+  const launchedQuery = useLaunchedMints();
   const solAccount = user?.linkedAccounts.find((account) => account.type === 'wallet' && account.chainType === 'solana' && account.walletClientType === 'privy');
   const myWallet = (solAccount as { address?: string } | undefined)?.address ?? (user?.wallet?.chainType === 'solana' ? user.wallet.address : null) ?? null;
   const notify = (message: string) => {
     setNotice(message);
     window.setTimeout(() => setNotice((current) => current === message ? null : current), 2600);
   };
+
+  // Enlace compartido de una moneda lanzada en CLEOPAD: /?tab=lanzar&mint=<mint> abre su ficha.
+  useEffect(() => {
+    const mint = new URLSearchParams(window.location.search).get('mint');
+    if (!mint || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) return;
+    request<LaunchToken>(`/dbc/token/${mint}`).then(setSheetToken).catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     const getter = async () => {
@@ -761,7 +772,7 @@ function AppShell() {
   }, []);
 
   let page;
-  if (tab === 'lanzar') page = <Launch notify={notify} userId={userId} authenticated={authenticated} />;
+  if (tab === 'lanzar') page = <LaunchpadPage draft={<Launch notify={notify} userId={userId} authenticated={authenticated} />} />;
   else if (tab === 'calls') page = <Calls notify={notify} userId={userId} authenticated={authenticated} />;
   else if (tab === 'live') page = <Live notify={notify} userId={userId} authenticated={authenticated} />;
   else if (tab === 'cartera') page = <PortfolioPage />;
@@ -779,6 +790,7 @@ function AppShell() {
     modIds: verifiedUsersQuery.data?.mods ?? new Set<string>(),
     fees: feesQuery.data,
     verifiedTokens: verifiedTokensQuery.data ?? new Set<string>(),
+    launchedTokens: launchedQuery.data ?? new Set<string>(),
     verifiedUsers: verifiedUsersQuery.data?.ids ?? new Set<string>(),
     adminIds: verifiedUsersQuery.data?.admins ?? new Set<string>(),
     requestPay: (request: PayRequest) => { if (!authenticated) notify('Conecta tu wallet para pagar'); else setPayRequest(request); },

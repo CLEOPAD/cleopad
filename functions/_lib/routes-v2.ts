@@ -9,6 +9,8 @@ import { owedByReferrer } from './payouts';
 import { json, readJson, sha, str } from './http';
 import { rpcWithFallback, LAMPORTS_PER_SOL, SIGNATURE_RE } from './fees';
 import { privyLinkedWallets } from './admin';
+import { buildDbcSwapTransaction, dbcQuote, poolOfMint } from './dbc';
+import { dbcTokenItem } from './routes-dbc';
 import {
   SOL_MINT, buildSwapTransaction, feeLamportsFor, feeMode, getQuote, referralShareBps, searchTokens, swapFeeBps, swapMemo,
   tokenInfos, usdPrices, validateSwap, verifySwap, type JupToken,
@@ -222,6 +224,13 @@ async function ensureCode(db: Supabase, userId: string): Promise<string> {
   throw new HttpError(500, 'No se pudo generar tu código de referido.');
 }
 
+const hasDb = (env: Env) => Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY);
+/** ¿El mint es una moneda de CLEOPAD que todavía opera en su curva (antes de graduarse a DAMM v2)? */
+async function onCurve(env: Env, mint: string): Promise<boolean> {
+  if (!env.DBC_CONFIG && !hasDb(env)) return false;
+  try { const v = await poolOfMint(env, hasDb(env) ? new Supabase(env) : null, mint); return Boolean(v && !v.migrated); } catch (e) { if (!(e instanceof HttpError && e.status === 503)) console.error('onCurve', e instanceof Error ? e.message : e); return false; }
+}
+
 export async function routeV2(request: Request, env: Env, segments: string[]): Promise<Response | null> {
   const method = request.method;
   const [a, b, c] = segments;
@@ -235,6 +244,12 @@ export async function routeV2(request: Request, env: Env, segments: string[]): P
   // ---- Cotización (pública) ----
   if (a === 'swap' && b === 'quote' && method === 'POST') {
     const p = validateSwap(await readJson(request));
+    // Monedas lanzadas en CLEOPAD que aún están en la curva: cotización exacta del programa DBC (no hay pool en Jupiter todavía).
+    const curve = await onCurve(env, p.mint);
+    if (curve) {
+      const q = await dbcQuote(env, hasDb(env) ? new Supabase(env) : null, p);
+      return json({ side: p.side, mint: p.mint, inAmount: q.inAmount, outAmount: q.outAmount, minOut: q.minOut, priceImpactPct: q.priceImpactPct, slippageBps: p.slippageBps, feeLamports: q.feeLamports, feeBps: swapFeeBps(env), feeMode: 'transfer', route: ['Curva CLEOPAD'], onCurve: true, curveComplete: q.complete, partial: q.partial }, 200, { 'cache-control': 'no-store' });
+    }
     const mode = await feeMode(env);
     const quote = await getQuote(env, p, mode);
     const fee = feeLamportsFor(p, quote, mode);
@@ -254,6 +269,10 @@ export async function routeV2(request: Request, env: Env, segments: string[]): P
     if (!MINT_RE.test(wallet)) throw new HttpError(400, 'Wallet no válida.');
     const linked = await privyLinkedWallets(userId, env);
     if (linked.length > 0 && !linked.includes(wallet)) throw new HttpError(403, 'Esa wallet no pertenece a tu cuenta de Privy.');
+    if (await onCurve(env, p.mint)) {
+      const d = await buildDbcSwapTransaction(env, new Supabase(env), { ...p, wallet, userId, userHash: await sha(userId) });
+      return json({ transaction: d.transaction, inAmount: d.quote.inAmount, outAmount: d.quote.outAmount, minOut: d.quote.minOut, feeLamports: d.quote.feeLamports, feeMode: 'transfer', split: d.split, onCurve: true }, 200, { 'cache-control': 'no-store' });
+    }
     const built = await buildSwapTransaction(env, { ...p, wallet, userHash: await sha(userId), userId, db: new Supabase(env) });
     return json({ transaction: built.transaction, inAmount: built.quote.inAmount, outAmount: built.quote.outAmount, minOut: built.quote.otherAmountThreshold, feeLamports: built.feeLamports, feeMode: built.feeMode, split: built.split }, 200, { 'cache-control': 'no-store' });
   }
@@ -336,7 +355,12 @@ export async function routeV2(request: Request, env: Env, segments: string[]): P
     const [infos, pairs] = await Promise.all([tokenInfos(env, [b]), dexPairs(env, b).catch(() => [] as DexPair[])]);
     const info = infos.get(b);
     const best = pairs.sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0))[0];
-    if (!info && !best) throw new HttpError(404, 'No se encontró ese token.');
+    if (!info && !best) {
+      // Monedas recién lanzadas en CLEOPAD: Jupiter y DexScreener todavía no las indexan; se sirven desde la curva.
+      const own = hasDb(env) ? await dbcTokenItem(env, new Supabase(env), b).catch(() => null) : null;
+      if (own) return json(own, 200, { 'cache-control': 'public, max-age=10' });
+      throw new HttpError(404, 'No se encontró ese token.');
+    }
     const t = info ?? { id: b, name: best?.baseToken?.name ?? 'Token', symbol: best?.baseToken?.symbol ?? '?', decimals: 0 };
     return json(mapToken(t as JupToken, best), 200, { 'cache-control': 'public, max-age=20' });
   }

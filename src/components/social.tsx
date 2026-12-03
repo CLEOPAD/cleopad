@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePrivy } from '@privy-io/react-auth';
 import { useQueryClient } from '@tanstack/react-query';
-import { Bell, BellRing, Check, Copy, Gift, Share2, LoaderCircle, Megaphone, Search, Trophy, UserCheck, UserPlus, Users, X } from 'lucide-react';
+import { Bell, BellRing, Check, Copy, Gift, Share2, LoaderCircle, Megaphone, Rocket, Search, Trophy, UserCheck, UserPlus, Users, X } from 'lucide-react';
 import {
   claimReferral, fmtPct, fmtSol, fmtUsd, markNotificationsRead, setFollow, useFollows, useLeaderboard, useNotifications, useReferrals, useTokenSearch,
   type LeaderRow,
@@ -84,7 +84,7 @@ export function NotificationsBell() {
     setOpen(true);
     if (unread > 0) { await markNotificationsRead().catch(() => undefined); setTimeout(() => void queryClient.invalidateQueries({ queryKey: ['notifications'] }), 1500); }
   };
-  const icon = { alert: <BellRing size={14} className="text-cyan-300" />, follow_call: <Megaphone size={14} className="text-lime-300" />, follower: <Users size={14} className="text-fuchsia-300" />, referral: <Gift size={14} className="text-amber-300" />, system: <Bell size={14} className="text-zinc-400" /> };
+  const icon = { alert: <BellRing size={14} className="text-cyan-300" />, follow_call: <Megaphone size={14} className="text-lime-300" />, follower: <Users size={14} className="text-fuchsia-300" />, referral: <Gift size={14} className="text-amber-300" />, system: <Bell size={14} className="text-zinc-400" />, launch: <Rocket size={14} className="text-lime-300" /> };
   return (
     <>
       <button onClick={() => void openSheet()} className="relative grid size-9 place-items-center rounded-full text-zinc-300 hover:bg-zinc-800" aria-label="Notificaciones" data-testid="button-notifications">

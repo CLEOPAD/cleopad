@@ -2,7 +2,14 @@
 // que usaba la versión de Replit para que la UI no cambie.
 import { useMutation, useQuery, type UseQueryOptions } from '@tanstack/react-query';
 
+/** Datos de la curva de una moneda lanzada en CLEOPAD (Meteora DBC). */
+export type LaunchInfo = {
+  pool: string; progress: number; migrated: boolean; curveComplete: boolean; creator: string; quoteReserveSol: number; thresholdSol: number; priceSol: number; marketCapSol: number;
+  description: string | null; twitter: string | null; telegram: string | null; website: string | null; createdAt: string;
+};
+
 export type MarketToken = {
+  launchpad?: LaunchInfo | null;
   address: string;
   pairAddress: string;
   name: string;

@@ -21,6 +21,7 @@ const VAPID_PUB = Buffer.concat([Buffer.from([4]), Buffer.from(vj.x, 'base64url'
 // La Cache API persiste entre ejecuciones: se empieza siempre desde cero.
 for (const port of [8821, 8822, 8823]) rmSync(`.wrangler/e2e-${port}`, { recursive: true, force: true });
 
+import { CFG_TREASURY, CFG_HOT } from './dbc-fixture.mjs';
 const ADMIN_WALLET = 'AdminWaxxetXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX'; // = ADMIN_WALLET de e2e.mjs
 const common = {
   SUPABASE_URL: 'http://127.0.0.1:9999',
@@ -40,6 +41,9 @@ const common = {
   TOKENLIST_BASE_URL: 'http://127.0.0.1:9999/tokenlist',
   VAPID_PUBLIC_KEY: VAPID_PUB,
   FEE_SPLIT_MODE: 'referred',
+  DBC_CONFIG: CFG_TREASURY,
+  FEE_DBC_LAUNCH_SOL: '0.05',
+  DBC_AUTO_MIGRATE: '1',
 };
 const start = (port, extra) => {
   const args = ['wrangler', 'pages', 'dev', 'dist', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', `.wrangler/e2e-${port}`, '--inspector-port', String(port + 100)];
@@ -56,7 +60,7 @@ const waitFor = async (port) => {
   throw new Error(`wrangler no arrancó en :${port}`);
 };
 const startCron = (port) => {
-  const vars = { ...common, TREASURY_WALLET: 'BCxX3UFEFhyjSgsWAsw5uBmsKEmPQWFxvxs9bpJqmc6p', PAYOUT_WALLET_ADDRESS: HOT_ADDRESS, PAYOUT_WALLET_SECRET: HOT_SECRET, PAYOUT_CONFIRM_WAIT_MS: '1200' };
+  const vars = { ...common, TREASURY_WALLET: 'BCxX3UFEFhyjSgsWAsw5uBmsKEmPQWFxvxs9bpJqmc6p', PAYOUT_WALLET_ADDRESS: HOT_ADDRESS, PAYOUT_WALLET_SECRET: HOT_SECRET, DBC_CONFIG: CFG_HOT, DBC_AUTO_CLAIM_MIN_SOL: '0.01', PAYOUT_CONFIRM_WAIT_MS: '1200' };
   const args = ['wrangler', 'dev', '--config', 'workers/cron/wrangler.toml', '--port', String(port), '--ip', '127.0.0.1', '--test-scheduled', '--persist-to', `.wrangler/e2e-${port}`, '--inspector-port', String(port + 100)];
   for (const [k, v] of Object.entries(vars)) args.push('--var', `${k}:${v}`);
   const child = spawn('npx', args, { stdio: ['ignore', 'pipe', 'pipe'], detached: true });

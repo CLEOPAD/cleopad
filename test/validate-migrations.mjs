@@ -81,9 +81,26 @@ await ok('token logo sin imagen (null)', `insert into token_logos(mint,url) valu
 await fails('token logo http', `insert into token_logos(mint,url) values ('${'B'.repeat(43)}','http://x.com/a.png')`);
 await fails('token logo mint duplicado', `insert into token_logos(mint,url) values ('${mint}',null)`);
 await fails('token logo mint corto', `insert into token_logos(mint,url) values ('abc',null)`);
-const rls = await db.query(`select relname, relrowsecurity from pg_class where relname in ('token_logos','staff_roles','push_subscriptions','verified_tokens','fee_payments','verification_requests','trades','follows','price_alerts','notifications','referral_codes','referrals','referral_payouts','cron_runs') order by 1`);
+// --- 007 ---
+const m1 = 'M'.repeat(44), p1 = 'P'.repeat(44), c1 = 'C'.repeat(44);
+const launch = (mint, pool, extra = '') => `insert into dbc_launches(user_id,wallet,mint,pool,config,name,symbol,metadata_uri${extra ? ',' + extra.split('|')[0] : ''}) values ('u','w','${mint}','${pool}','${c1}','Moneda','MON','https://x.supabase.co/m.json'${extra ? ',' + extra.split('|')[1] : ''})`;
+await ok('dbc launch (pending por defecto)', launch(m1, p1));
+await fails('dbc launch mint duplicado', launch(m1, 'Q'.repeat(44)));
+await fails('dbc launch pool duplicado', launch('N'.repeat(44), p1));
+await fails('dbc launch símbolo > 10', `insert into dbc_launches(user_id,wallet,mint,pool,config,name,symbol,metadata_uri) values ('u','w','${'R'.repeat(44)}','${'S'.repeat(44)}','${c1}','n','ELEVENCHARS','https://x/m.json')`);
+await fails('dbc launch imagen http', launch('T'.repeat(44), 'U'.repeat(44), "image_url|'http://x.com/a.png'"));
+await fails('dbc launch estado inválido', launch('V'.repeat(44), 'W'.repeat(44), "status|'done'"));
+await ok('dbc launch live con firma', launch('X'.repeat(44), 'Y'.repeat(44), `status,signature|'live','${'k'.repeat(88)}'`));
+await ok('notification kind launch', `insert into notifications(user_id,kind,title) values ('u','launch','Se graduó')`);
+await fails('notification kind inválido', `insert into notifications(user_id,kind,title) values ('u','robo','x')`);
+await ok('dbc setting upsert', `insert into dbc_settings(key,value) values ('config','${c1}') on conflict (key) do update set value = excluded.value`);
+await ok('dbc claim', `insert into dbc_claims(signature,kind,pools,lamports) values ('${'z'.repeat(88)}','trading',array['${p1}'],12345)`);
+await fails('dbc claim kind inválido', `insert into dbc_claims(signature,kind) values ('${'y'.repeat(88)}','robo')`);
+await fails('dbc claim firma duplicada', `insert into dbc_claims(signature,kind) values ('${'z'.repeat(88)}','auto')`);
+{ const b = await db.query(`select public, file_size_limit from storage.buckets where id = 'launch-assets'`); const okv = b.rows[0]?.public === true && Number(b.rows[0]?.file_size_limit) === 1048576; console.log(okv ? 'PASS' : 'FAIL', 'bucket público launch-assets (1 MB)'); if (!okv) process.exitCode = 1; }
+const rls = await db.query(`select relname, relrowsecurity from pg_class where relname in ('token_logos','staff_roles','push_subscriptions','verified_tokens','fee_payments','verification_requests','trades','follows','price_alerts','notifications','referral_codes','referrals','referral_payouts','cron_runs','dbc_settings','dbc_launches','dbc_claims') order by 1`);
 console.log(rls.rows.map((r) => `${r.relname}: rls=${r.relrowsecurity}`).join(' | '));
 if (rls.rows.some((r) => !r.relrowsecurity)) process.exitCode = 1;
-const pol = await db.query(`select count(*)::int n from pg_policies where tablename in ('token_logos','staff_roles','push_subscriptions','verified_tokens','fee_payments','verification_requests','trades','follows','price_alerts','notifications','referral_codes','referrals','referral_payouts','cron_runs')`);
+const pol = await db.query(`select count(*)::int n from pg_policies where tablename in ('token_logos','staff_roles','push_subscriptions','verified_tokens','fee_payments','verification_requests','trades','follows','price_alerts','notifications','referral_codes','referrals','referral_payouts','cron_runs','dbc_settings','dbc_launches','dbc_claims')`);
 console.log('policies on new tables:', pol.rows[0].n); if (pol.rows[0].n) process.exitCode = 1;
 console.log(process.exitCode ? 'MIGRATION VALIDATION FAILED' : 'MIGRATION VALIDATION OK');

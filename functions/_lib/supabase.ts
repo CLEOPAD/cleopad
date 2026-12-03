@@ -55,4 +55,32 @@ export class Supabase {
     }
     return `${this.base}/storage/v1/object/public/avatars/${path}`;
   }
+
+  /** Sube un archivo público a un bucket de Storage (crea el bucket si falta). Devuelve su URL pública. */
+  async uploadObject(bucket: string, path: string, body: ArrayBuffer | Uint8Array, contentType: string, upsert = false): Promise<string> {
+    const send = () => fetch(`${this.base}/storage/v1/object/${bucket}/${path}`, {
+      method: 'POST',
+      headers: this.headers({ 'content-type': contentType, 'x-upsert': upsert ? 'true' : 'false' }),
+      body,
+      signal: AbortSignal.timeout(20_000),
+    });
+    let response = await send();
+    if (!response.ok && response.status !== 409) {
+      const detail = await response.text().catch(() => '');
+      if (/bucket not found|not found/i.test(detail) || response.status === 404) {
+        // El bucket aún no existe (migración 007 sin ejecutar): se crea con la service_role y se reintenta.
+        const made = await fetch(`${this.base}/storage/v1/bucket`, {
+          method: 'POST', headers: this.headers({ 'content-type': 'application/json' }),
+          body: JSON.stringify({ id: bucket, name: bucket, public: true, file_size_limit: 1048576, allowed_mime_types: ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/json'] }),
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (made.ok) response = await send();
+      }
+    }
+    if (!response.ok) {
+      console.error('supabase storage error', response.status, (await response.text().catch(() => '')).slice(0, 300));
+      throw new HttpError(502, 'No se pudo guardar la imagen del token. ¿Existe el bucket "launch-assets"? (ver migración 007)');
+    }
+    return `${this.base}/storage/v1/object/public/${bucket}/${path}`;
+  }
 }

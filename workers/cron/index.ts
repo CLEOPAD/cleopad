@@ -1,7 +1,8 @@
 // Worker programado de CLEOPAD (Cron Trigger cada 15 min): todo lo que antes era manual o "al abrir la app".
 //   1. Pago automático de referidos desde la wallet caliente (ledger idempotente, topes, reserva).
 //   2. Alertas de precio de todos los usuarios → notificaciones en la app.
-//   3. Mantenimiento: precio al publicar de calls que no lo guardaron, limpieza de notificaciones/alertas viejas.
+//   3. Lanzamientos DBC: sincroniza curvas, avisa a creadores, cobra comisiones del partner (si la cobradora es la wallet de pagos) y respalda la graduación.
+//   4. Mantenimiento: precio al publicar de calls que no lo guardaron, limpieza de notificaciones/alertas viejas.
 // Cada tarea es independiente: si una falla, las demás siguen, y el resultado queda en la tabla cron_runs (lo ve el admin).
 import type { Env } from '../../functions/_lib/env';
 import { Supabase } from '../../functions/_lib/supabase';
@@ -9,6 +10,7 @@ import { evaluateAlerts } from '../../functions/_lib/alerts';
 import { runPayouts } from '../../functions/_lib/payout-run';
 import { usdPrices } from '../../functions/_lib/jupiter';
 import { dispatchPush } from '../../functions/_lib/push';
+import { runDbc } from '../../functions/_lib/dbc-run';
 
 /** Cron rápido (cada 5 min): alertas de precio + Web Push. El lento (cada 15 min) hace todo. */
 const FAST_CRON = '*/5 * * * *';
@@ -40,10 +42,11 @@ export async function runAll(env: Env, cron?: string) {
   const all: [string, () => Promise<unknown>][] = [
     ['alerts', async () => ({ fired: await evaluateAlerts(env, db) })],
     ['payouts', () => runPayouts(env, db)],
+    ['dbc', () => runDbc(env, db)],
     ['push', () => dispatchPush(env, db)],
     ['maintenance', () => maintenance(env, db)],
   ];
-  const tasks = cron === FAST_CRON ? all.filter(([name]) => name === 'alerts' || name === 'push') : all;
+  const tasks = cron === FAST_CRON ? all.filter(([name]) => name === 'alerts' || name === 'push' || name === 'dbc') : all;
   for (const [name, fn] of tasks) {
     try { const r = await fn(); results[name] = r; await record(db, name, true, r); }
     catch (e) { const message = e instanceof Error ? e.message : String(e); console.error(`cron ${name} failed:`, message); results[name] = { error: message }; await record(db, name, false, { error: message.slice(0, 300) }); }
