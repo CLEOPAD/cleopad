@@ -4,6 +4,8 @@ import { adminSetTokenVerified, getAdminOverviewQueryKey, submitVerificationRequ
 import { feeLabel, useApp } from '@/lib/app-context';
 import { VerifiedBadge } from '@/components/verified';
 import { AlertForm, SafetyCard, TradePanel } from '@/components/trade-panel';
+import { PriceChart } from '@/components/chart';
+import { copyText, shareLink } from '@/lib/push';
 import { useTokenDetail } from '@/lib/api-v2';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -11,7 +13,8 @@ const usd = (v: number | null | undefined) => (v == null ? '—' : `$${new Intl.
 
 /** Detalle del token (hoja inferior): insignia de verificado, solicitud de pago y acción del admin. */
 export function TokenSheet({ token: tokenIn, onClose }: { token: MarketToken | null; onClose: () => void }) {
-  const { verifiedTokens, isAdmin, fees, authenticated, requestPay, notify } = useApp();
+  const { verifiedTokens, permissions, fees, authenticated, requestPay, notify } = useApp();
+  const isAdmin = permissions.includes('verify'); // admin y moderadores verifican
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   // Desde una call o la cartera llega un token parcial: se completa con el detalle de Jupiter.
@@ -35,7 +38,7 @@ export function TokenSheet({ token: tokenIn, onClose }: { token: MarketToken | n
   };
 
   const copy = async () => {
-    try { await navigator.clipboard.writeText(token.address); notify('Dirección copiada'); } catch { notify(token.address); }
+    notify((await copyText(token.address)) ? 'Dirección copiada' : token.address);
   };
 
   const requestVerification = () => {
@@ -67,6 +70,7 @@ export function TokenSheet({ token: tokenIn, onClose }: { token: MarketToken | n
           <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Volumen 24h</p><p className="mt-1 font-mono text-sm text-zinc-100">{usd(token.volume24h)}</p></div>
           <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Liquidez</p><p className="mt-1 font-mono text-sm text-zinc-100">{usd(token.liquidityUsd)}</p></div>
         </div>
+        <PriceChart mint={token.address} pair={token.pairAddress || null} />
         <TradePanel token={token} />
         <SafetyCard mint={token.address} />
         <AlertForm token={token} />
@@ -77,7 +81,7 @@ export function TokenSheet({ token: tokenIn, onClose }: { token: MarketToken | n
         </div>
         {isAdmin ? (
           <button onClick={() => void toggle()} disabled={busy} className={`mt-3 flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-bold disabled:opacity-50 ${verified ? 'border border-red-300/30 text-red-200' : 'bg-amber-300 text-zinc-950'}`} data-testid="button-admin-toggle-token">
-            {busy ? <LoaderCircle size={15} className="animate-spin" /> : verified ? <ShieldOff size={15} /> : <ShieldCheck size={15} />}{verified ? 'Quitar verificación (admin)' : 'Verificar token (admin)'}
+            {busy ? <LoaderCircle size={15} className="animate-spin" /> : verified ? <ShieldOff size={15} /> : <ShieldCheck size={15} />}{verified ? 'Quitar verificación (equipo)' : 'Verificar token (equipo)'}
           </button>
         ) : !verified && (
           <button onClick={requestVerification} disabled={!authenticated || !fees?.configured} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-lime-300 py-3.5 text-sm font-bold text-zinc-950 disabled:cursor-not-allowed disabled:opacity-50" data-testid="button-request-token-verification">

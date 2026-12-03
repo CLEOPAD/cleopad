@@ -34,9 +34,9 @@ npm run pages:dev                # http://127.0.0.1:8788  (frontend + /api)
 
 ## Puesta en línea (resumen)
 
-1. **Supabase**: SQL Editor → pegar y ejecutar, en orden, `001_cleopad.sql` … `004_payouts.sql` (todas idempotentes).
+1. **Supabase**: SQL Editor → pegar y ejecutar, en orden, `001_cleopad.sql` … `005_roles_push_split.sql` (todas idempotentes).
 2. **Cloudflare Pages**: conectar el repo (build `npm run build`, salida `dist`) o `npm run pages:deploy`.
-   Variables: `SUPABASE_URL`; secreto `SUPABASE_SERVICE_ROLE_KEY`. Opcional: `SOLANA_RPC_URL` (Helius gratis).
+   Variables: `SUPABASE_URL`; secreto `SUPABASE_SERVICE_ROLE_KEY`. Opcional: `SOLANA_RPC_URL` (Helius gratis), `SITE_URL` (URL pública para la imagen OG; en build).
 3. **Privy dashboard** (app `cmx6xq67b00bv0ijs1oct4w30`): añadir el dominio `https://<proyecto>.pages.dev` (y el propio si lo hay) en *Allowed origins*. Opcional: activar identity tokens y guardar `PRIVY_APP_SECRET` en Cloudflare (para el admin automático por email/tesorería).
 
 ## Lanzar = borrador (y qué haría falta para una curva de bonding real)
@@ -114,17 +114,18 @@ El borrador de Lanzar sigue sin crear ningún token: "enviar a revisión" solo c
 * **Alertas de precio** + **notificaciones** (campana): se evalúan al abrir la app (no hay cron; ver abajo). Avisos de calls de quien sigues y de referidos.
 * **Referidos**: código propio, enlace `?ref=CÓDIGO`, el 25 % de las comisiones de trading de los referidos, **pagado automáticamente** (ver *Automatización*).
 
-Opcional, no incluido: avisos push fuera de la app (las alertas llegan a la campana en segundo plano; push del sistema requiere un servicio), copy-trading automático
+Opcional, no incluido: copy-trading automático
 (requiere custodiar claves o permisos de sesión — riesgo alto), y streams en vivo (coste de vídeo).
 
 ## Automatización (Worker de cron)
 
 `workers/cron/` es un Worker aparte (`wrangler.toml` propio, Cron Trigger `*/15 * * * *`, gratis). Cada ejecución:
 
-1. **Paga referidos** desde una **wallet caliente de pagos** (`PAYOUT_WALLET_ADDRESS`, distinta de la tesorería: del tesoro no tenemos la clave y no hace falta).
+1. **Paga referidos** desde una **wallet caliente de pagos** (que **se llena sola** con el reparto de comisiones, ver *Reparto de comisiones*) (`PAYOUT_WALLET_ADDRESS`, distinta de la tesorería: del tesoro no tenemos la clave y no hace falta).
    Debido = 25 % × comisiones de swaps de sus referidos − lo ya pagado (vistas SQL `referral_earnings` / `referral_paid`). Destino: la wallet con la que operó,
-   o la vinculada en Privy, o la de su perfil. Reglas: mínimo `PAYOUT_MIN_SOL` (0.01), tope por ejecución `PAYOUT_MAX_SOL_PER_RUN` (0.25) y por 24 h
-   `PAYOUT_MAX_SOL_PER_DAY` (1), reserva `PAYOUT_RESERVE_SOL` (0.01) que nunca se gasta, omite si no hay fondos y **avisa al admin** (notificación) una vez al día.
+   o la vinculada en Privy, o la de su perfil. Reglas: mínimo `PAYOUT_MIN_SOL` (0.003), tope por ejecución `PAYOUT_MAX_SOL_PER_RUN` (0.25) y por 24 h
+   `PAYOUT_MAX_SOL_PER_DAY` (1), reserva `PAYOUT_RESERVE_SOL` (0.002) que nunca se gasta. **Paga solo lo que hay**: si la wallet tiene menos de lo debido, paga parcial (saldo − reserva − comisión de red) y el resto queda pendiente; avisa al admin (notificación) una vez al día si queda poco saldo.
+   Cron: `*/5` (alertas + push) y `*/15` (todo).
 2. **Idempotencia**: la fila del ledger (`referral_payouts`, índice único "un solo pending por referidor") se crea *antes* de enviar y guarda la firma *antes* de transmitir;
    si algo falla queda `pending` y la siguiente ejecución lo concilia con `getSignatureStatuses` (confirmado → `sent`; blockhash expirado + margen → `failed` y reintento tras 1 h). Nunca se paga dos veces.
 3. **Alertas de precio** de todos los usuarios → filas en `notifications` (campana), sin que abran la app.
@@ -133,19 +134,42 @@ Opcional, no incluido: avisos push fuera de la app (las alertas llegan a la camp
 Wallet de pagos: la clave está **solo** en `.dev.vars` (`PAYOUT_WALLET_SECRET`, base64 de 64 bytes; ignorado por git) y, en producción, como secreto del Worker de cron.
 Despliegue (cuando lo apruebes): `npx wrangler secret put SUPABASE_URL|SUPABASE_SERVICE_ROLE_KEY|PAYOUT_WALLET_SECRET|SOLANA_RPC_URL|ADMIN_PRIVY_IDS --config workers/cron/wrangler.toml` y `npm run cron:deploy`.
 `REFERRAL_SHARE_BPS`/`SWAP_FEE_BPS` deben ser iguales en Pages y en el cron. Prueba local: `cp .dev.vars workers/cron/.dev.vars` y `npx wrangler dev --config workers/cron/wrangler.toml --test-scheduled`.
-Fondear la wallet de pagos desde la tesorería **no se puede automatizar** (no tenemos su clave): envía SOL a `PAYOUT_WALLET_ADDRESS`; el panel admin muestra el saldo y avisa cuando baja.
+Ya no hace falta fondear a mano la wallet de pagos: cada comisión de un usuario invitado reparte la parte de referidos hacia `PAYOUT_WALLET_ADDRESS` dentro de la misma transacción (ver abajo). El panel admin muestra el saldo.
 Límites conocidos: los swaps que el navegador no llegó a registrar (cierra la pestaña tras firmar) no cuentan para referidos; la wallet caliente es una clave en un secreto de Cloudflare — mantén poco saldo (los topes limitan la pérdida máxima a 1 SOL/día).
+
+## Reparto de comisiones (la wallet de pagos se financia sola) — coste de infraestructura: $0
+
+Cada comisión de la plataforma (swaps, verificación, lanzamiento y boost) se divide **en la misma transacción on-chain**:
+`REFERRAL_SHARE_BPS` (25 %) → wallet de pagos `PAYOUT_WALLET_ADDRESS` y el resto → tesorería. El servidor fija las transferencias
+(`/api/fees/intent`, `/api/swap/build`, campo `transfers` / `split`) y al verificar acepta cualquier combinación de pagos a tesorería y wallet de pagos
+que sume ≥ la comisión (`fee_payments.hot_lamports` guarda la parte de la wallet de pagos). Lo que no coincida se rechaza.
+
+* `FEE_SPLIT_MODE=referred` (por defecto): solo se reparte si quien paga fue invitado (`referrals`), porque lo que se debe es 25 % de *sus* comisiones: así la wallet de pagos recibe exactamente lo que luego paga. `all`: se reparte siempre.
+* **Renta de Solana**: una cuenta de sistema debe quedar con ≥ el mínimo exento de renta tras recibir fondos o la transacción falla. `planSplit` (`functions/_lib/split.ts`) lo respeta con la constante conservadora `RENT_EXEMPT_MIN = 890 880` lamports (mainnet hoy exige 650 240): si la parte de referidos no llega y la wallet de pagos está vacía, **sube solo hasta el mínimo** si la comisión alcanza ("arranque"); si ni así, toda la comisión va a la tesorería y la parte queda como deuda (nunca se pierde: el cron paga con lo que haya).
+* Verificado: `npm run test:unit` (invariantes, suma exacta, ninguna cuenta bajo renta) y `npm run test:live` (**simulación en mainnet**, sin firmar ni enviar nada: una transferencia de 650 239 lamports a la wallet vacía falla por renta, 650 240 y 890 880 pasan, y los planes de reparto para comisiones de 100M/5M/1M/891 000/500 000 lamports simulan sin error).
+* Coste: Cloudflare Pages/Workers/Cron, Supabase y Privy en planes gratuitos; Web Push no usa servicios de pago. Lo único que se paga son comisiones de red de Solana (≈0,000005 SOL por tx) que ya pagan los usuarios y la wallet de pagos al enviar.
+
+## PWA, notificaciones y permisos
+
+* **Instalable**: `public/manifest.webmanifest`, iconos 192/512/maskable, `public/sw.js` (caché del shell y de los activos; `offline.html` sin conexión; los datos de mercado se sirven de caché si no hay red). Splash propio en `index.html`.
+* **Logo y avatares propios**: `scripts/gen-brand.mjs` (logo, favicons, iconos PWA, OG; `npm run brand`) y `scripts/gen-avatars.mjs` (24 SVG en `public/avatars/` + `src/lib/avatars.ts`). Selector en el primer inicio de sesión y en Editar perfil (también "Sorpréndeme" y subir foto propia); sin elegir, cada usuario recibe un avatar por defecto estable.
+* **Notificaciones**: campana dentro de la app (con sonido/vibración al llegar una nueva) + **Web Push (VAPID, gratis)**: el cron las envía cada 5 min (`functions/_lib/webpush.ts`, sin librerías; solo hosts push conocidos). Genera claves con `node scripts/gen-vapid.mjs`; pública → `VAPID_PUBLIC_KEY` (en `wrangler.toml`), privada → secreto `VAPID_PRIVATE_KEY` **solo en el Worker de cron** (`wrangler secret put VAPID_PRIVATE_KEY --config workers/cron/wrangler.toml`). Sin claves, todo sigue funcionando con la campana. En iPhone el push solo funciona con la app instalada en pantalla de inicio.
+* **Permisos** (Perfil → Permisos y ajustes): notificaciones, instalar la app, portapapeles/compartir (tarjeta PnL, enlace de referido, direcciones) y sonido/vibración (preferencias locales).
+* **Roles**: *admin* (dueño: `ADMIN_EMAILS`/tesorería/ids) con permisos `verify`, `review`, `finance`, `roles`; *moderador* (lo concede el admin en Panel → Equipo, tabla `staff_roles`) con `verify` y `review`: verifica tokens/cuentas y resuelve solicitudes, **sin** finanzas ni roles. Todo se decide en el servidor.
+* **Gráfico y radar**: velas 5m/1h/1d en el detalle del token (GeckoTerminal, gratis y sin clave, caché 30 s), filtros del radar (Nuevos/Subiendo/Volumen/Verificados), edad del par, cambio 1h y presión compradora, refresco cada 20 s.
 
 ## Pruebas
 
 ```bash
 npm run typecheck && npm run build
-npm run test:migrations   # PGlite: aplica 001+002+003 dos veces y prueba restricciones, RLS sin políticas
+npm run test:unit         # reparto de comisiones (renta) + Web Push (cifrado y firma VAPID)
+npm run test:live         # simulación en mainnet (nada se envía) de la regla de renta
+npm run test:migrations   # PGlite: aplica 001…005 dos veces y prueba restricciones, RLS sin políticas
 npm run test:e2e          # arranca wrangler (Pages + Worker de cron) con mocks de Supabase/Privy/RPC/Jupiter (necesita `npm run build`)
 node test/tx-build.mjs    # la transacción de comisión (transferencia + memo) se arma bien
 ```
 
 ## Vista previa para capturas (sin Privy real)
 
-`node preview/screenshots.mjs` (y `preview/screenshots-v2.mjs` → `/workspace/cleopad-review/v2/`) compila una variante con `VITE_MOCK=1` (Privy y la wallet simulados, **solo** en `preview/`) y
+`node preview/screenshots.mjs` (`preview/screenshots-v2.mjs` → `/workspace/cleopad-review/v2/`, `preview/screenshots-v3.mjs` → `/workspace/cleopad-review/v3/`) compila una variante con `VITE_MOCK=1` (Privy y la wallet simulados, **solo** en `preview/`) y
 captura pantallas de 390×844 con datos de ejemplo. El login real de Privy y el pago real on-chain no se pueden probar sin dominio permitido en Privy ni fondos.

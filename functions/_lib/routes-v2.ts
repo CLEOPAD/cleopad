@@ -254,8 +254,8 @@ export async function routeV2(request: Request, env: Env, segments: string[]): P
     if (!MINT_RE.test(wallet)) throw new HttpError(400, 'Wallet no válida.');
     const linked = await privyLinkedWallets(userId, env);
     if (linked.length > 0 && !linked.includes(wallet)) throw new HttpError(403, 'Esa wallet no pertenece a tu cuenta de Privy.');
-    const built = await buildSwapTransaction(env, { ...p, wallet, userHash: await sha(userId) });
-    return json({ transaction: built.transaction, inAmount: built.quote.inAmount, outAmount: built.quote.outAmount, minOut: built.quote.otherAmountThreshold, feeLamports: built.feeLamports, feeMode: built.feeMode }, 200, { 'cache-control': 'no-store' });
+    const built = await buildSwapTransaction(env, { ...p, wallet, userHash: await sha(userId), userId, db: new Supabase(env) });
+    return json({ transaction: built.transaction, inAmount: built.quote.inAmount, outAmount: built.quote.outAmount, minOut: built.quote.otherAmountThreshold, feeLamports: built.feeLamports, feeMode: built.feeMode, split: built.split }, 200, { 'cache-control': 'no-store' });
   }
 
   // ---- Registrar un swap confirmado (verificado on-chain) ----

@@ -22,5 +22,6 @@ const USER = {
 };
 
 export function usePrivy() {
-  return { ready: true, authenticated: true, user: USER, login: noop, logout: noopAsync, getAccessToken, getIdentityToken };
+  const guest = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('guest') === '1'; // ?guest=1: pantalla de bienvenida
+  return { ready: true, authenticated: !guest, user: guest ? null : USER, login: noop, logout: noopAsync, getAccessToken, getIdentityToken };
 }

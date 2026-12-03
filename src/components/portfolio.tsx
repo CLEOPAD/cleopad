@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePrivy } from '@privy-io/react-auth';
-import { Download, LogIn, Share2, TrendingDown, TrendingUp, Wallet, X } from 'lucide-react';
+import { ClipboardCopy, Download, LogIn, Share2, TrendingDown, TrendingUp, Wallet, X } from 'lucide-react';
+import { shareImage } from '@/lib/push';
+import { feedback } from '@/lib/feedback';
 import { fmtPct, fmtSol, fmtUsd, usePortfolio, useReferrals, type Holding, type Portfolio } from '@/lib/api-v2';
 import { useApp } from '@/lib/app-context';
 import { Skeleton } from '@/components/trade-panel';
@@ -76,6 +78,7 @@ function HoldingRow({ h, solUsd, onOpen, onShare }: { h: Holding; solUsd: number
 export function PnlCardDialog({ title, pnlSol, pnlPct, pnlUsd, onClose }: { title: string; pnlSol: number; pnlPct: number | null; pnlUsd: number; onClose: () => void }) {
   const { authenticated, user } = usePrivy();
   const refs = useReferrals(authenticated, user?.id ?? null);
+  const { notify } = useApp();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [url, setUrl] = useState<string | null>(null);
   const code = refs.data?.code ?? null;
@@ -83,15 +86,17 @@ export function PnlCardDialog({ title, pnlSol, pnlPct, pnlUsd, onClose }: { titl
   useEffect(() => {
     const c = canvasRef.current; if (!c) return;
     const g = c.getContext('2d'); if (!g) return;
+    const logo = new Image(); let cancelled = false;
+    const draw = () => {
+    if (cancelled) return;
     const W = 1200, H = 675; c.width = W; c.height = H;
     const up = pnlSol >= 0; const accent = up ? '#bef264' : '#f472b6';
     g.fillStyle = '#07070a'; g.fillRect(0, 0, W, H);
     const grad = g.createRadialGradient(W * 0.85, H * 0.1, 10, W * 0.85, H * 0.1, 700); grad.addColorStop(0, up ? 'rgba(190,242,100,.35)' : 'rgba(244,114,182,.35)'); grad.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = grad; g.fillRect(0, 0, W, H);
     const grad2 = g.createRadialGradient(80, H, 10, 80, H, 600); grad2.addColorStop(0, 'rgba(34,211,238,.25)'); grad2.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = grad2; g.fillRect(0, 0, W, H);
     g.strokeStyle = 'rgba(255,255,255,.05)'; g.lineWidth = 1; for (let x = 0; x < W; x += 48) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); } for (let y = 0; y < H; y += 48) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
-    g.fillStyle = '#bef264'; g.beginPath(); g.roundRect(70, 64, 56, 56, 14); g.fill();
-    g.fillStyle = '#09090b'; g.font = '900 34px Outfit, sans-serif'; g.fillText('⚡', 80, 104);
-    g.fillStyle = '#fafafa'; g.font = '900 40px Outfit, sans-serif'; g.fillText('CLEOPAD', 144, 106); g.fillStyle = '#bef264'; g.fillText('.', 144 + g.measureText('CLEOPAD').width, 106);
+    if (logo.complete && logo.naturalWidth > 0) g.drawImage(logo, 70, 58, 68, 68); else { g.fillStyle = '#bef264'; g.beginPath(); g.roundRect(70, 64, 56, 56, 14); g.fill(); }
+    g.fillStyle = '#fafafa'; g.font = '900 44px Outfit, sans-serif'; g.fillText('CLEO', 156, 108); const cw = g.measureText('CLEO').width; g.fillStyle = '#bef264'; g.fillText('PAD', 156 + cw, 108);
     g.fillStyle = '#a1a1aa'; g.font = '600 34px Outfit, sans-serif'; g.fillText(title, 70, 230);
     g.shadowColor = accent; g.shadowBlur = 40; g.fillStyle = accent; g.font = '900 150px Outfit, sans-serif';
     g.fillText(pnlPct == null ? `${up ? '+' : ''}${pnlSol.toFixed(3)} SOL` : `${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(1)}%`, 64, 400); g.shadowBlur = 0;
@@ -99,15 +104,22 @@ export function PnlCardDialog({ title, pnlSol, pnlPct, pnlUsd, onClose }: { titl
     g.fillStyle = '#71717a'; g.font = '500 26px Outfit, sans-serif'; g.fillText(code ? `Opera conmigo: ${window.location.host}/?ref=${code}` : 'Opera memecoins de Solana en CLEOPAD', 70, 600);
     g.fillText(new Date().toLocaleDateString('es-ES', { dateStyle: 'medium' }), W - 70 - g.measureText(new Date().toLocaleDateString('es-ES', { dateStyle: 'medium' })).width, 600);
     setUrl(c.toDataURL('image/png'));
+    };
+    logo.onload = draw; logo.onerror = draw; logo.src = '/logo.svg';
+    return () => { cancelled = true; };
   }, [title, pnlSol, pnlPct, pnlUsd, code]);
 
+  const toBlob = async () => { const c = canvasRef.current; return c ? new Promise<Blob | null>((r) => c.toBlob(r, 'image/png')) : null; };
+  const caption = `${title} ${pnlPct == null ? '' : `${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(1)}%`} en CLEOPAD${code ? ` · código ${code}` : ''}`;
   const share = async () => {
-    const c = canvasRef.current; if (!c) return;
-    const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png')); if (!blob) return;
-    const file = new File([blob], 'cleopad-pnl.png', { type: 'image/png' });
-    const text = `${title} ${pnlPct == null ? '' : `${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(1)}%`} en CLEOPAD${code ? ` · código ${code}` : ''}`;
-    if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], text }); return; } catch { /* cancelado */ } }
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'cleopad-pnl.png'; a.click();
+    const blob = await toBlob(); if (!blob) return;
+    const r = await shareImage(blob, 'cleopad-pnl.png', caption);
+    if (r !== 'cancelled') { feedback.success(); notify(r === 'shared' ? 'Compartido' : r === 'copied' ? 'Imagen copiada al portapapeles' : 'Imagen descargada'); }
+  };
+  const copy = async () => {
+    const blob = await toBlob(); if (!blob) return;
+    try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); feedback.success(); notify('Imagen copiada al portapapeles'); }
+    catch { notify('Tu navegador no permite copiar la imagen: usa Descargar'); }
   };
 
   return (
@@ -116,8 +128,9 @@ export function PnlCardDialog({ title, pnlSol, pnlPct, pnlUsd, onClose }: { titl
         <div className="mb-3 flex items-center justify-between"><p className="text-sm font-bold text-zinc-100">Tarjeta de PnL</p><button onClick={onClose} className="grid size-8 place-items-center rounded-full text-zinc-500 hover:bg-zinc-800" aria-label="Cerrar"><X size={16} /></button></div>
         <canvas ref={canvasRef} className="hidden" />
         {url ? <img src={url} alt="Tarjeta de PnL" className="w-full rounded-2xl border border-zinc-800" data-testid="pnl-card-image" /> : <Skeleton className="aspect-[16/9] w-full" />}
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <button onClick={() => void share()} className="flex items-center justify-center gap-1.5 rounded-xl bg-lime-300 py-3 text-xs font-black text-zinc-950"><Share2 size={14} /> Compartir</button>
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          <button onClick={() => void share()} className="flex items-center justify-center gap-1.5 rounded-xl bg-lime-300 py-3 text-xs font-black text-zinc-950" data-testid="button-pnl-share"><Share2 size={14} /> Compartir</button>
+          <button onClick={() => void copy()} className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 py-3 text-xs font-bold text-zinc-200" data-testid="button-pnl-copy"><ClipboardCopy size={14} /> Copiar</button>
           <a href={url ?? '#'} download="cleopad-pnl.png" className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 py-3 text-xs font-bold text-zinc-200"><Download size={14} /> Descargar</a>
         </div>
       </div>

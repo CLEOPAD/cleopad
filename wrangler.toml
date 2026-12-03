@@ -18,6 +18,8 @@ PRIVY_APP_ID = "cmx6xq67b00bv0ijs1oct4w30"
 # Admin automático: el dueño de este email (vinculado en Privy) o de la tesorería es admin al iniciar sesión.
 # Para confirmarlo hace falta PRIVY_APP_SECRET (o un token de identidad de Privy con las cuentas vinculadas).
 ADMIN_EMAILS = "sofiamari420@gmail.com"
+# Web Push (gratis, VAPID). La clave pública no es secreta; la privada es el secreto VAPID_PRIVATE_KEY del Worker de cron.
+VAPID_PUBLIC_KEY = "BEO5MOZKJnxnxo6WKX4LrDb9h4JMxdDA49Yv_ZhDyojjjsMOIirDSip2z1lg5fNpMkbFzLi0f9N1Ja1Hgx6EdFk"
 # FEE_VERIFICATION_SOL = "0.1"   # verificar token o cuenta
 # FEE_LAUNCH_SOL = "0.05"        # enviar un borrador a revisión
 # FEE_BOOST_SOL = "0.02"         # destacar una call (7 días)

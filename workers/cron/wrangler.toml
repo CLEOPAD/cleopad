@@ -5,7 +5,8 @@ compatibility_date = "2025-10-01"
 compatibility_flags = ["nodejs_compat"]
 
 [triggers]
-crons = ["*/15 * * * *"]
+# Cada 5 min: alertas + Web Push. Cada 15 min: además pagos de referidos y mantenimiento.
+crons = ["*/5 * * * *", "*/15 * * * *"]
 
 # Variables públicas (no secretas).
 [vars]
@@ -13,6 +14,9 @@ TREASURY_WALLET = "BCxX3UFEFhyjSgsWAsw5uBmsKEmPQWFxvxs9bpJqmc6p"
 PAYOUT_WALLET_ADDRESS = "2rqtkwvyPJb1tdeVqdyBBiywQd5xUbd533XfjCnk9Mc7"
 PRIVY_APP_ID = "cmx6xq67b00bv0ijs1oct4w30"
 ADMIN_EMAILS = "sofiamari420@gmail.com"
+# Web Push (VAPID): la pública NO es secreta; la privada va como secreto VAPID_PRIVATE_KEY.
+VAPID_PUBLIC_KEY = "BEO5MOZKJnxnxo6WKX4LrDb9h4JMxdDA49Yv_ZhDyojjjsMOIirDSip2z1lg5fNpMkbFzLi0f9N1Ja1Hgx6EdFk"
+VAPID_SUBJECT = "mailto:sofiamari420@gmail.com"
 # PAYOUT_MIN_SOL = "0.01"
 # PAYOUT_MAX_SOL_PER_RUN = "0.25"
 # PAYOUT_MAX_SOL_PER_DAY = "1"
@@ -20,6 +24,6 @@ ADMIN_EMAILS = "sofiamari420@gmail.com"
 # SWAP_FEE_BPS / REFERRAL_SHARE_BPS: deben ser IGUALES que en el proyecto de Pages.
 
 # Secretos (wrangler secret put <NOMBRE> --config workers/cron/wrangler.toml):
-#   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, PAYOUT_WALLET_SECRET,
+#   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, PAYOUT_WALLET_SECRET, VAPID_PRIVATE_KEY,
 #   SOLANA_RPC_URL (recomendado), PRIVY_APP_SECRET (para resolver wallets/emails de referidores y avisos),
 #   ADMIN_PRIVY_IDS (avisos al admin si aún no se conoce el did)

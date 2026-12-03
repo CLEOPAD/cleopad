@@ -11,7 +11,10 @@
     "pages:dev": "wrangler pages dev dist --port 8788",
     "pages:deploy": "wrangler pages deploy dist --project-name cleopad",
     "test:e2e": "node test/run-e2e.mjs",
-    "test:migrations": "node test/validate-migrations.mjs"
+    "test:migrations": "node test/validate-migrations.mjs",
+    "test:unit": "node test/unit.mjs",
+    "test:live": "node test/live-split.mjs",
+    "brand": "node scripts/gen-brand.mjs && node scripts/gen-avatars.mjs"
   },
   "dependencies": {
     "@privy-io/react-auth": "^3.46.0",

@@ -58,6 +58,17 @@ export interface Env {
   PAYOUT_RESERVE_SOL?: string;
   /** Cuánto espera el cron la confirmación de cada pago antes de dejarlo a la conciliación (ms). Por defecto 20000. */
   PAYOUT_CONFIRM_WAIT_MS?: string;
+  /** Reparto de comisiones: "referred" (por defecto: solo si quien paga tiene referidor) o "all" (siempre). */
+  FEE_SPLIT_MODE?: string;
+  // ---- Web Push (VAPID, gratis) ----
+  /** Clave pública VAPID (base64url, 65 bytes). No secreta: también la usa el navegador para suscribirse. */
+  VAPID_PUBLIC_KEY?: string;
+  /** Secret (solo cron): clave privada VAPID (base64url, 32 bytes). */
+  VAPID_PRIVATE_KEY?: string;
+  /** Contacto VAPID, p. ej. mailto:tu@correo.com */
+  VAPID_SUBJECT?: string;
+  /** Solo pruebas locales: base alternativa de GeckoTerminal (gráficos). */
+  GECKOTERMINAL_API_URL?: string;
   /** Solo pruebas locales: base alternativa de DexScreener. */
   DEXSCREENER_API_URL?: string;
 }

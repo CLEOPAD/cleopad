@@ -13,6 +13,10 @@ export type MarketToken = {
   liquidityUsd: number;
   marketCap: number | null;
   imageUrl: string | null;
+  pairCreatedAt?: number | null;
+  change1h?: number | null;
+  buys24h?: number | null;
+  sells24h?: number | null;
 };
 
 export type Call = {
@@ -203,7 +207,8 @@ export async function uploadAvatar(file: File): Promise<{ url: string }> {
 
 // ───────── Rol, verificados, comisiones y admin ─────────
 export type FeeKind = 'verification' | 'launch' | 'boost';
-export type Role = { role: 'admin' | 'user' | 'guest'; isAdmin: boolean; userId: string | null; verified: boolean };
+export type Permission = 'verify' | 'review' | 'finance' | 'roles';
+export type Role = { role: 'admin' | 'moderator' | 'user' | 'guest'; isAdmin: boolean; isModerator?: boolean; permissions?: Permission[]; userId: string | null; verified: boolean };
 export type FeeConfig = {
   configured: boolean;
   treasury: string | null;
@@ -213,6 +218,8 @@ export type FeeIntent = {
   kind: FeeKind;
   ref: string;
   treasury: string;
+  /** Reparto decidido por el servidor (wallet de pagos + tesorería). */
+  transfers?: { to: string; lamports: number; role: 'treasury' | 'payout' }[];
   lamports: number;
   sol: number;
   memo: string;
@@ -244,7 +251,11 @@ export type FeePayment = {
   applied: boolean;
   createdAt: string;
 };
+export type StaffMember = { userId: string; role: 'moderator'; grantedBy: string; note: string | null; createdAt: string };
 export type AdminOverview = {
+  role?: 'admin' | 'moderator';
+  permissions?: Permission[];
+  staff?: StaffMember[];
   verifiedTokens: { mint: string; note: string | null; createdAt: string }[];
   verifiedUsers: { userId: string; username: string | null; wallet: string | null }[];
   pending: VerificationRequest[];
@@ -291,11 +302,11 @@ export function useVerifiedTokens() {
 }
 
 export function useVerifiedUsers() {
-  return useQuery<{ ids: Set<string>; admins: Set<string> }, Error>({
+  return useQuery<{ ids: Set<string>; admins: Set<string>; mods: Set<string> }, Error>({
     queryKey: ['verified', 'users'],
     queryFn: async () => {
-      const data = await request<{ ids: string[]; admins: string[] }>('/verified/users');
-      return { ids: new Set(data.ids), admins: new Set(data.admins) };
+      const data = await request<{ ids: string[]; admins: string[]; mods?: string[] }>('/verified/users');
+      return { ids: new Set(data.ids), admins: new Set(data.admins), mods: new Set(data.mods ?? []) };
     },
     staleTime: 30_000,
     retry: 0,

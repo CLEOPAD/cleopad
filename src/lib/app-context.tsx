@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { FeeConfig, MarketToken, Role } from '@/lib/api';
+import type { FeeConfig, MarketToken, Permission, Role } from '@/lib/api';
 import type { PayRequest } from '@/components/pay-dialog';
 
 export type AppCtx = {
@@ -8,6 +8,10 @@ export type AppCtx = {
   wallet: string | null;
   role: Role | undefined;
   isAdmin: boolean;
+  /** Permisos del rol de equipo (admin: todos; moderador: verify + review). */
+  permissions: Permission[];
+  avatarUrl: string | null;
+  modIds: Set<string>;
   fees: FeeConfig | undefined;
   verifiedTokens: Set<string>;
   verifiedUsers: Set<string>;

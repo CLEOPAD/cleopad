@@ -4,10 +4,14 @@ import { verifyPrivyUser } from '../_lib/privy';
 import { getMarket, getSolBalance } from '../_lib/market';
 import { Supabase } from '../_lib/supabase';
 import { isAdminUser, adminIds, privyLinkedWallets } from '../_lib/admin';
-import { feeConfig, feeLamports, feeMemo, latestBlockhash, requireTreasury, verifyFeeTransaction, LAMPORTS_PER_SOL, type FeeKind } from '../_lib/fees';
+import { feeConfig, feeLamports, feeMemo, latestBlockhash, payoutWalletOf, requireTreasury, verifyFeeTransaction, LAMPORTS_PER_SOL, type FeeKind } from '../_lib/fees';
+import { feePlan } from '../_lib/split';
+import { staffOf, type Permission } from '../_lib/roles';
+import { referralShareBps } from '../_lib/jupiter';
 
 import { BASE58, json, readJson, sha, str } from '../_lib/http';
 import { enrichCall, followingOf, routeV2 } from '../_lib/routes-v2';
+import { routeV3 } from '../_lib/routes-v3';
 import { hotWalletBalance, owedByReferrer, payoutAddress, payoutConfig } from '../_lib/payouts';
 
 type CallRow = {
@@ -223,7 +227,7 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
       const username = str(body.username, 'usuario', { max: 32 });
       const bio = str(body.bio, 'bio', { max: 240 });
       const avatar = str(body.avatar_url, 'avatar', { max: 500 });
-      if (avatar && !/^https:\/\//i.test(avatar)) throw new HttpError(400, 'El avatar debe ser una URL HTTPS.');
+      if (avatar && !/^https:\/\//i.test(avatar) && !/^\/avatars\/(0[1-9]|1\d|2[0-4])\.svg$/.test(avatar)) throw new HttpError(400, 'El avatar debe ser uno de los de CLEOPAD o una URL HTTPS.');
       const [row] = await db.rest<ProfileRow[]>('usuarios?on_conflict=privy_user_id&select=wallet_address,avatar_url,username,bio', {
         method: 'POST',
         prefer: 'resolution=merge-duplicates,return=representation',
@@ -258,17 +262,22 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
   // ---- Rol del usuario (el admin se decide solo aquí, en el servidor) ----
   if (a === 'me' && b === 'role' && method === 'GET') {
     const userId = await verifyPrivyUser(request, env, false);
-    const isAdmin = await isAdminUser(userId, env, request);
     let verified = false;
+    let staff: Awaited<ReturnType<typeof staffOf>> = { role: null, permissions: [] };
     if (userId && env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
+      const db = new Supabase(env);
+      staff = await staffOf(env, db, userId, request);
       try {
-        const rows = await new Supabase(env).rest<{ verified: boolean }[]>(`usuarios?select=verified&privy_user_id=eq.${enc(userId)}&limit=1`);
+        const rows = await db.rest<{ verified: boolean }[]>(`usuarios?select=verified&privy_user_id=eq.${enc(userId)}&limit=1`);
         verified = rows[0]?.verified === true;
       } catch {
         /* sin tabla/migración 002: no verificado */
       }
+    } else if (userId) {
+      staff = { role: (await isAdminUser(userId, env, request)) ? 'admin' : null, permissions: [] };
     }
-    return json({ role: isAdmin ? 'admin' : userId ? 'user' : 'guest', isAdmin, userId, verified }, 200, { 'cache-control': 'no-store' });
+    const isAdmin = staff.role === 'admin';
+    return json({ role: staff.role ?? (userId ? 'user' : 'guest'), isAdmin, isModerator: staff.role === 'moderator', permissions: staff.permissions, userId, verified }, 200, { 'cache-control': 'no-store' });
   }
 
   // ---- Listas públicas de verificados ----
@@ -279,7 +288,8 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
       return json({ mints: rows.map((r) => r.mint) }, 200, { 'cache-control': 'public, max-age=30' });
     }
     const rows = await db.rest<{ privy_user_id: string }[]>('usuarios?select=privy_user_id&verified=eq.true&limit=2000');
-    return json({ ids: rows.map((r) => r.privy_user_id), admins: adminIds(env) }, 200, { 'cache-control': 'public, max-age=30' });
+    const mods = await db.rest<{ user_id: string }[]>('staff_roles?select=user_id&limit=200').catch(() => []);
+    return json({ ids: rows.map((r) => r.privy_user_id), admins: adminIds(env), mods: mods.map((m) => m.user_id) }, 200, { 'cache-control': 'public, max-age=30' });
   }
 
   // ---- Configuración de comisiones ----
@@ -339,13 +349,13 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
       return existing.id; // pago válido registrado pero sin aplicar: se reintenta la acción
     }
     const minLamports = feeLamports(env, t.kind);
-    const paid = await verifyFeeTransaction(env, { signature, wallet, treasury, minLamports, memo: feeMemo(t.kind, t.ref, await sha(userId)) });
+    const { paid, payoutPaid } = await verifyFeeTransaction(env, { signature, wallet, treasury, payout: payoutWalletOf(env), minLamports, memo: feeMemo(t.kind, t.ref, await sha(userId)) });
     const linked = await privyLinkedWallets(userId, env);
     if (linked.length > 0 && !linked.includes(wallet)) throw new HttpError(403, 'Esa wallet no pertenece a tu cuenta de Privy.');
     const [row] = await db.rest<{ id: number }[]>('fee_payments', {
       method: 'POST',
       prefer: 'return=representation',
-      body: { signature, user_id: userId, wallet, kind: t.kind, ref: t.ref, lamports: paid, treasury },
+      body: { signature, user_id: userId, wallet, kind: t.kind, ref: t.ref, lamports: paid, treasury, hot_lamports: payoutPaid },
     });
     return row.id;
   };
@@ -360,8 +370,11 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
     const t = await preflight(new Supabase(env), userId, body);
     const lamports = feeLamports(env, t.kind);
     const { blockhash, lastValidBlockHeight } = await latestBlockhash(env);
+    // La comisión se reparte en la misma transacción (referidos → wallet de pagos, resto → tesorería).
+    const plan = await feePlan(env, new Supabase(env), userId, lamports, referralShareBps(env));
     return json({
       kind: t.kind, ref: t.ref, treasury, lamports, sol: lamports / LAMPORTS_PER_SOL,
+      transfers: plan.transfers, split: { treasuryLamports: plan.treasuryLamports, payoutLamports: plan.payoutLamports, reason: plan.reason },
       memo: feeMemo(t.kind, t.ref, await sha(userId)), blockhash, lastValidBlockHeight,
     }, 200, { 'cache-control': 'no-store' });
   }
@@ -425,8 +438,12 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
   // ======================= Admin (todo exige rol admin verificado en el servidor) =======================
   if (a === 'admin') {
     const adminId = await verifyPrivyUser(request, env, true);
-    if (!(await isAdminUser(adminId, env, request))) throw new HttpError(403, 'Solo el administrador puede hacer esto.');
     const db = new Supabase(env);
+    const staff = await staffOf(env, db, adminId, request);
+    if (!staff.role) throw new HttpError(403, 'Solo el equipo de CLEOPAD puede hacer esto.');
+    const need = (permission: Permission) => {
+      if (!staff.permissions.includes(permission)) throw new HttpError(403, 'Tu rol no tiene permiso para esto.');
+    };
 
     const setUserVerified = async (privyId: string, wallet: string | null, verified: boolean) => {
       const patch = { verified, verified_at: verified ? new Date().toISOString() : null };
@@ -447,14 +464,17 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
     };
 
     if (b === 'overview' && method === 'GET') {
+      const canFinance = staff.permissions.includes('finance');
       const [tokens, users, pending, resolved, payments] = await Promise.all([
         db.rest<{ mint: string; note: string | null; created_at: string }[]>('verified_tokens?select=mint,note,created_at&order=created_at.desc&limit=200'),
         db.rest<{ privy_user_id: string; username: string | null; wallet_address: string | null }[]>('usuarios?select=privy_user_id,username,wallet_address&verified=eq.true&limit=200'),
         db.rest<ReqRow[]>(`verification_requests?select=${REQ_COLUMNS}&status=eq.pending&order=created_at.asc&limit=200`),
         db.rest<ReqRow[]>(`verification_requests?select=${REQ_COLUMNS}&status=neq.pending&order=resolved_at.desc&limit=20`),
-        db.rest<{ id: number; signature: string; user_id: string; wallet: string; kind: string; ref: string; lamports: number; applied: boolean; created_at: string }[]>(
-          'fee_payments?select=id,signature,user_id,wallet,kind,ref,lamports,applied,created_at&order=created_at.desc&limit=5000',
-        ),
+        canFinance
+          ? db.rest<{ id: number; signature: string; user_id: string; wallet: string; kind: string; ref: string; lamports: number; applied: boolean; created_at: string }[]>(
+            'fee_payments?select=id,signature,user_id,wallet,kind,ref,lamports,applied,created_at&order=created_at.desc&limit=5000',
+          )
+          : Promise.resolve([] as { id: number; signature: string; user_id: string; wallet: string; kind: string; ref: string; lamports: number; applied: boolean; created_at: string }[]),
       ]);
       const byKind: Record<string, { count: number; lamports: number }> = {};
       let total = 0;
@@ -464,27 +484,32 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
         bucket.lamports += Number(p.lamports);
         total += Number(p.lamports);
       }
-      const [feeTot, owedList, payoutRows, cronRows, hotBalance] = await Promise.all([
-        db.rest<{ swaps: number | string; fee_lamports: number | string }[]>('platform_fee_totals?select=swaps,fee_lamports').catch(() => []),
-        owedByReferrer(env, db).catch(() => []),
-        db.rest<{ id: number; referrer_id: string; wallet: string; amount_lamports: number | string; status: string; signature: string | null; error: string | null; created_at: string }[]>('referral_payouts?select=id,referrer_id,wallet,amount_lamports,status,signature,error,created_at&order=id.desc&limit=50').catch(() => []),
-        db.rest<{ task: string; last_run_at: string; ok: boolean; summary: unknown }[]>('cron_runs?select=task,last_run_at,ok,summary&order=task.asc').catch(() => []),
-        hotWalletBalance(env),
+      const [feeTot, owedList, payoutRows, cronRows, hotBalance, staffRows] = await Promise.all([
+        canFinance ? db.rest<{ swaps: number | string; fee_lamports: number | string }[]>('platform_fee_totals?select=swaps,fee_lamports').catch(() => []) : Promise.resolve(null),
+        canFinance ? owedByReferrer(env, db).catch(() => []) : Promise.resolve(null),
+        canFinance ? db.rest<{ id: number; referrer_id: string; wallet: string; amount_lamports: number | string; status: string; signature: string | null; error: string | null; created_at: string }[]>('referral_payouts?select=id,referrer_id,wallet,amount_lamports,status,signature,error,created_at&order=id.desc&limit=50').catch(() => []) : Promise.resolve(null),
+        canFinance ? db.rest<{ task: string; last_run_at: string; ok: boolean; summary: unknown }[]>('cron_runs?select=task,last_run_at,ok,summary&order=task.asc').catch(() => []) : Promise.resolve(null),
+        canFinance ? hotWalletBalance(env) : Promise.resolve(null),
+        staff.permissions.includes('roles') ? db.rest<{ user_id: string; role: string; granted_by: string; note: string | null; created_at: string }[]>('staff_roles?select=user_id,role,granted_by,note,created_at&order=created_at.desc&limit=100').catch(() => []) : Promise.resolve([]),
       ]);
-      const swapFeeLamports = Number(feeTot[0]?.fee_lamports ?? 0);
+      const swapFeeLamports = Number((feeTot ?? [])[0]?.fee_lamports ?? 0);
       const pcfg = payoutConfig(env);
       const solOf = (l: number) => l / LAMPORTS_PER_SOL;
       const hot = payoutAddress(env);
       return json({
-        swapFees: { count: Number(feeTot[0]?.swaps ?? 0), lamports: swapFeeLamports, sol: solOf(swapFeeLamports) },
-        referralOwed: owedList.filter((o) => o.owedLamports > 0).slice(0, 50).map((o) => ({ userId: o.referrerId, sol: solOf(o.owedLamports), earnedSol: solOf(o.earnedLamports), paidSol: solOf(o.paidLamports) })),
+        role: staff.role, permissions: staff.permissions,
+        staff: (staffRows ?? []).map((r) => ({ userId: r.user_id, role: r.role, grantedBy: r.granted_by, note: r.note, createdAt: r.created_at })),
+        ...(canFinance ? {
+        swapFees: { count: Number((feeTot ?? [])[0]?.swaps ?? 0), lamports: swapFeeLamports, sol: solOf(swapFeeLamports) },
+        referralOwed: (owedList ?? []).filter((o) => o.owedLamports > 0).slice(0, 50).map((o) => ({ userId: o.referrerId, sol: solOf(o.owedLamports), earnedSol: solOf(o.earnedLamports), paidSol: solOf(o.paidLamports) })),
         payouts: {
           wallet: hot ? { address: hot, balanceSol: hotBalance === null ? null : solOf(hotBalance) } : null,
           config: { minSol: solOf(pcfg.minLamports), maxPerRunSol: solOf(pcfg.maxPerRunLamports), maxPerDaySol: solOf(pcfg.maxPerDayLamports), reserveSol: solOf(pcfg.reserveLamports), shareBps: pcfg.shareBps },
-          paidSol: solOf(owedList.reduce((a, o) => a + o.paidLamports, 0)),
-          history: payoutRows.map((r) => ({ id: r.id, userId: r.referrer_id, wallet: r.wallet, sol: solOf(Number(r.amount_lamports)), status: r.status, signature: r.signature, error: r.error, createdAt: r.created_at })),
-          cron: cronRows.map((c) => ({ task: c.task, lastRunAt: c.last_run_at, ok: c.ok, summary: c.summary })),
+          paidSol: solOf((owedList ?? []).reduce((a, o) => a + o.paidLamports, 0)),
+          history: (payoutRows ?? []).map((r) => ({ id: r.id, userId: r.referrer_id, wallet: r.wallet, sol: solOf(Number(r.amount_lamports)), status: r.status, signature: r.signature, error: r.error, createdAt: r.created_at })),
+          cron: (cronRows ?? []).map((c) => ({ task: c.task, lastRunAt: c.last_run_at, ok: c.ok, summary: c.summary })),
         },
+        } : {}),
         verifiedTokens: tokens.map((t) => ({ mint: t.mint, note: t.note, createdAt: t.created_at })),
         verifiedUsers: users.map((u) => ({ userId: u.privy_user_id, username: u.username, wallet: u.wallet_address })),
         pending: pending.map(mapReq),
@@ -495,6 +520,7 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
     }
 
     if (b === 'tokens' && !c && method === 'POST') {
+      need('verify');
       const body = await readJson(request);
       const mint = str(body.mint, 'mint', { min: 1, max: 64 });
       if (!BASE58.test(mint)) throw new HttpError(400, 'La dirección (mint) del token no tiene un formato Solana válido.');
@@ -504,6 +530,7 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
     }
 
     if (b === 'users' && !c && method === 'POST') {
+      need('verify');
       const body = await readJson(request);
       const query = str(body.query, 'usuario', { min: 1, max: 80 });
       const verified = body.verified !== false;
@@ -519,6 +546,7 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
     }
 
     if (b === 'requests' && c && /^\d+$/.test(c) && segments[3] && (segments[3] === 'approve' || segments[3] === 'reject') && method === 'POST') {
+      need('review');
       const body = await readJson(request);
       const id = Number(c);
       const req = (await db.rest<ReqRow[]>(`verification_requests?select=${REQ_COLUMNS}&id=eq.${id}&limit=1`))[0];
@@ -536,8 +564,39 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
       });
       return json({ id, status: approve ? 'approved' : 'rejected' });
     }
+
+    // ---- Equipo: el admin dueño concede / quita el rol de moderador (verifica tokens y cuentas, no ve finanzas) ----
+    if (b === 'staff' && !c && method === 'GET') {
+      need('roles');
+      const rows = await db.rest<{ user_id: string; role: string; granted_by: string; note: string | null; created_at: string }[]>('staff_roles?select=user_id,role,granted_by,note,created_at&order=created_at.desc&limit=100');
+      return json(rows.map((r) => ({ userId: r.user_id, role: r.role, grantedBy: r.granted_by, note: r.note, createdAt: r.created_at })), 200, { 'cache-control': 'no-store' });
+    }
+    if (b === 'staff' && !c && method === 'POST') {
+      need('roles');
+      const body = await readJson(request);
+      const query = str(body.query, 'usuario', { min: 1, max: 80 });
+      let found: { privy_user_id: string } | undefined;
+      for (const column of ['privy_user_id', 'username', 'wallet_address']) {
+        const rows = await db.rest<{ privy_user_id: string }[]>(`usuarios?select=privy_user_id&${column}=eq.${enc(query)}&limit=1`);
+        if (rows[0]) { found = rows[0]; break; }
+      }
+      if (!found) throw new HttpError(404, 'No se encontró ningún usuario con ese id, usuario o wallet. Tiene que haber entrado a la app al menos una vez.');
+      if (adminIds(env).includes(found.privy_user_id)) throw new HttpError(409, 'Esa persona ya es administradora.');
+      await db.rest('staff_roles?on_conflict=user_id', {
+        method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal',
+        body: { user_id: found.privy_user_id, role: 'moderator', granted_by: adminId, note: str(body.note, 'nota', { max: 120 }) || null },
+      });
+      return json({ userId: found.privy_user_id, role: 'moderator' }, 201);
+    }
+    if (b === 'staff' && c && method === 'DELETE') {
+      need('roles');
+      await db.rest(`staff_roles?user_id=eq.${enc(c)}`, { method: 'DELETE', prefer: 'return=minimal' });
+      return json({ userId: c, role: null });
+    }
   }
 
+  const v3 = await routeV3(request, env, segments);
+  if (v3) return v3;
   const v2 = await routeV2(request, env, segments);
   if (v2) return v2;
 

@@ -30,7 +30,9 @@ export function buildFeeTransaction(payer: string, intent: FeeIntent): Uint8Arra
     (m) =>
       appendTransactionMessageInstructions(
         [
-          getTransferSolInstruction({ source: signer, destination: address(intent.treasury), amount: toLamports(BigInt(intent.lamports)) }),
+          // El servidor decide el reparto (wallet de pagos + tesorería); sin él, todo va a la tesorería.
+          ...(intent.transfers?.length ? intent.transfers : [{ to: intent.treasury, lamports: intent.lamports }]).map((t) =>
+            getTransferSolInstruction({ source: signer, destination: address(t.to), amount: toLamports(BigInt(t.lamports)) })),
           { programAddress: address(MEMO_PROGRAM), data: new TextEncoder().encode(intent.memo) },
         ],
         m,

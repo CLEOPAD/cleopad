@@ -1,1 +1,14 @@
-<svg width="180" height="180" viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg"><rect width="180" height="180" rx="36" fill="#bef264"/><path d="M98 28 56 98h30l-6 54 44-72H94z" fill="#09090b"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse"><stop stop-color="#17171d"/><stop offset="1" stop-color="#09090b"/></linearGradient>
+    <linearGradient id="ring" x1="96" y1="96" x2="416" y2="416" gradientUnits="userSpaceOnUse"><stop stop-color="#bef264"/><stop offset=".55" stop-color="#4ade80"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%"><stop stop-color="#bef264" stop-opacity=".28"/><stop offset="1" stop-color="#bef264" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <circle cx="256" cy="262" r="210" fill="url(#glow)"/>
+  <path d="M385 148A164 164 0 1 0 385 364" stroke="url(#ring)" stroke-width="52" stroke-linecap="round"/>
+  <path d="M256 186 342 322 256 340Z" fill="#22d3ee"/>
+  <path d="M256 186 170 322 256 340Z" fill="#bef264"/>
+  <path d="M256 186 256 340" stroke="#0d0d0f" stroke-width="5" opacity=".35"/>
+  <circle cx="392" cy="256" r="15" fill="#bef264"/>
+</svg>

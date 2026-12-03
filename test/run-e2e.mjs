@@ -14,6 +14,10 @@ while (n > 0n) { HOT_ADDRESS = A58[Number(n % 58n)] + HOT_ADDRESS; n /= 58n; }
 for (const b of pub) { if (b === 0) HOT_ADDRESS = `1${HOT_ADDRESS}`; else break; }
 const HOT_SECRET = Buffer.concat([seed, pub]).toString('base64');
 
+// Clave VAPID de prueba (efímera).
+const vj = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' });
+const VAPID_PUB = Buffer.concat([Buffer.from([4]), Buffer.from(vj.x, 'base64url'), Buffer.from(vj.y, 'base64url')]).toString('base64url');
+
 // La Cache API persiste entre ejecuciones: se empieza siempre desde cero.
 for (const port of [8821, 8822, 8823]) rmSync(`.wrangler/e2e-${port}`, { recursive: true, force: true });
 
@@ -32,6 +36,9 @@ const common = {
   PRIVY_APP_ID: 'cmx6xq67b00bv0ijs1oct4w30',
   JUPITER_API_URL: 'http://127.0.0.1:9999/jup',
   DEXSCREENER_API_URL: 'http://127.0.0.1:9999/dex',
+  GECKOTERMINAL_API_URL: 'http://127.0.0.1:9999/gecko',
+  VAPID_PUBLIC_KEY: VAPID_PUB,
+  FEE_SPLIT_MODE: 'referred',
 };
 const start = (port, extra) => {
   const args = ['wrangler', 'pages', 'dev', 'dist', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', `.wrangler/e2e-${port}`, '--inspector-port', String(port + 100)];

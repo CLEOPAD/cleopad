@@ -21,7 +21,9 @@ import {
 } from '@solana/kit';
 import { cached } from './cache';
 import { HttpError, type Env } from './env';
-import { MEMO_PROGRAM, rpcWithFallback, treasuryOf } from './fees';
+import { MEMO_PROGRAM, payoutWalletOf, rpcWithFallback, treasuryOf } from './fees';
+import { feePlan } from './split';
+import type { Supabase } from './supabase';
 
 export const SOL_MINT = 'So11111111111111111111111111111111111111112';
 const SYSTEM_PROGRAM = '11111111111111111111111111111111';
@@ -126,6 +128,8 @@ export async function feeMode(env: Env): Promise<{ mode: 'jupiter' | 'transfer' 
   const bps = swapFeeBps(env);
   const treasury = treasuryOf(env);
   if (!treasury || bps === 0) return { mode: 'none', feeAccount: null, bps: 0 };
+  // Con wallet de pagos configurada, la comisión siempre va por transferencias de SOL para poder repartirla en la misma transacción.
+  if (payoutWalletOf(env)) return { mode: 'transfer', feeAccount: null, bps };
   const ata = await ataExists(env, treasury, SOL_MINT);
   return ata ? { mode: 'jupiter', feeAccount: ata, bps } : { mode: 'transfer', feeAccount: null, bps };
 }
@@ -200,8 +204,8 @@ export const swapMemo = (userHash: string) => `cleopad:swap:${userHash}`;
 
 export async function buildSwapTransaction(
   env: Env,
-  p: SwapParams & { wallet: string; userHash: string },
-): Promise<{ transaction: string; quote: Quote; feeLamports: string; feeMode: string }> {
+  p: SwapParams & { wallet: string; userHash: string; userId?: string; db?: Supabase | null },
+): Promise<{ transaction: string; quote: Quote; feeLamports: string; feeMode: string; split: { treasuryLamports: number; payoutLamports: number; reason: string } | null }> {
   const mode = await feeMode(env);
   const quote = await getQuote(env, p, mode);
   const ixs = await jup<SwapIxResponse>(env, '/swap/v1/swap-instructions', {
@@ -218,16 +222,23 @@ export async function buildSwapTransaction(
   const fee = feeLamportsFor(p, quote, mode);
   const extra: Instruction[] = [];
   const treasury = treasuryOf(env);
-  if (mode.mode === 'transfer' && treasury && fee > 0n) {
+  let split: { treasuryLamports: number; payoutLamports: number; reason: string } | null = null;
+  const transfer = (to: string, lamports: bigint) => {
     const data = new Uint8Array(12);
     const view = new DataView(data.buffer);
     view.setUint32(0, 2, true); // SystemProgram::Transfer
-    view.setBigUint64(4, fee, true);
+    view.setBigUint64(4, lamports, true);
     extra.push({
       programAddress: address(SYSTEM_PROGRAM),
-      accounts: [{ address: address(p.wallet), role: AccountRole.WRITABLE_SIGNER }, { address: address(treasury), role: AccountRole.WRITABLE }],
+      accounts: [{ address: address(p.wallet), role: AccountRole.WRITABLE_SIGNER }, { address: address(to), role: AccountRole.WRITABLE }],
       data,
     });
+  };
+  if (mode.mode === 'transfer' && treasury && fee > 0n) {
+    // Reparto en la misma transacción: parte de referidos → wallet de pagos, resto → tesorería (respeta la renta mínima).
+    const plan = await feePlan(env, p.db ?? null, p.userId ?? null, Number(fee), referralShareBps(env));
+    split = { treasuryLamports: plan.treasuryLamports, payoutLamports: plan.payoutLamports, reason: plan.reason };
+    for (const t of plan.transfers) transfer(t.to, BigInt(t.lamports));
   }
   extra.push({ programAddress: address(MEMO_PROGRAM), data: new TextEncoder().encode(swapMemo(p.userHash)) });
 
@@ -262,7 +273,7 @@ export async function buildSwapTransaction(
   );
   const transaction = getBase64EncodedWireTransaction(compileTransaction(message));
   if (atob(transaction).length > 1232) throw new HttpError(400, 'La ruta de este swap es demasiado grande. Prueba con otro monto.');
-  return { transaction, quote, feeLamports: fee.toString(), feeMode: mode.mode };
+  return { transaction, quote, feeLamports: fee.toString(), feeMode: mode.mode, split };
 }
 
 // ───────── Verificación de un swap ya enviado (para cartera/PnL, ranking y referidos) ─────────
@@ -294,11 +305,13 @@ export async function verifySwap(env: Env, p: { signature: string; wallet: strin
   const idx = keys.findIndex((k) => k.pubkey === p.wallet);
   const solDelta = (tx.meta?.postBalances?.[idx] ?? 0) - (tx.meta?.preBalances?.[idx] ?? 0);
   const treasury = treasuryOf(env);
+  const payoutWallet = payoutWalletOf(env);
   let feeLamports = 0;
   if (treasury) {
     for (const ix of ixList) {
       const parsed = ix.parsed as { type?: string; info?: { source?: string; destination?: string; lamports?: number } } | undefined;
-      if (ix.program === 'system' && parsed?.type === 'transfer' && parsed.info?.source === p.wallet && parsed.info?.destination === treasury) feeLamports += Number(parsed.info.lamports ?? 0);
+      // La comisión puede ir repartida entre la tesorería y la wallet de pagos: cuenta ambas.
+      if (ix.program === 'system' && parsed?.type === 'transfer' && parsed.info?.source === p.wallet && (parsed.info?.destination === treasury || (payoutWallet && parsed.info?.destination === payoutWallet))) feeLamports += Number(parsed.info.lamports ?? 0);
     }
     const wsol = sumFor(tx.meta?.postTokenBalances, treasury, SOL_MINT) - sumFor(tx.meta?.preTokenBalances, treasury, SOL_MINT);
     if (wsol > 0n) feeLamports += Number(wsol);

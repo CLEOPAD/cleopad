@@ -13,12 +13,13 @@ const num = (raw: string | undefined, fallback: number, min: number, max: number
 };
 
 export function payoutConfig(env: Env) {
-  const minSol = num(env.PAYOUT_MIN_SOL, 0.01, 0.002, 100);
+  // Con comisiones que financian la wallet poco a poco, mínimos bajos: pagar desde 0.003 SOL cuesta 0.17 % en red.
+  const minSol = num(env.PAYOUT_MIN_SOL, 0.003, 0.002, 100);
   return {
     minLamports: Math.round(minSol * LAMPORTS_PER_SOL),
     maxPerRunLamports: Math.round(num(env.PAYOUT_MAX_SOL_PER_RUN, 0.25, 0.002, 1000) * LAMPORTS_PER_SOL),
     maxPerDayLamports: Math.round(num(env.PAYOUT_MAX_SOL_PER_DAY, 1, 0.002, 10000) * LAMPORTS_PER_SOL),
-    reserveLamports: Math.round(num(env.PAYOUT_RESERVE_SOL, 0.01, 0.002, 100) * LAMPORTS_PER_SOL),
+    reserveLamports: Math.round(num(env.PAYOUT_RESERVE_SOL, 0.002, 0.001, 100) * LAMPORTS_PER_SOL),
     shareBps: referralShareBps(env),
   };
 }

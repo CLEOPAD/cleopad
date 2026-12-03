@@ -13,8 +13,12 @@ const mockAliases = mock
     ]
   : [];
 
+// SITE_URL (opcional, p. ej. https://cleopad.pages.dev): hace absolutas las URLs de og:image. Sin él quedan relativas.
+const siteUrl = (process.env.SITE_URL ?? '').replace(/\/$/, '');
+const siteUrlPlugin = { name: 'site-url', transformIndexHtml: (html: string) => html.replaceAll('%SITE_URL%', siteUrl) };
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), siteUrlPlugin],
   resolve: { alias: [...mockAliases, { find: '@', replacement: path.resolve(import.meta.dirname, 'src') }] },
   server: {
     host: '0.0.0.0',

@@ -117,9 +117,11 @@ export async function runPayouts(env: Env, db: Supabase): Promise<PayoutSummary>
 
   for (const o of owed.slice(0, 40)) {
     if (failedRecently.has(o.referrerId)) { summary.skipped.push(`${o.referrerId.slice(-6)}: fallo reciente, reintento en 1 h`); continue; }
-    const amount = Math.min(o.owedLamports, runLeft, dayLeft);
+    let amount = Math.min(o.owedLamports, runLeft, dayLeft);
     if (amount < cfg.minLamports) { summary.skipped.push('tope por ejecución/día alcanzado'); break; }
-    if (spendable < amount + TX_FEE_LAMPORTS) { summary.underfunded = true; summary.skipped.push(`${o.referrerId.slice(-6)}: wallet de pagos sin fondos`); continue; }
+    // Paga solo con lo que hay: si no alcanza para todo, paga una parte (lo que falte queda como deuda y se paga luego).
+    if (spendable < amount + TX_FEE_LAMPORTS) amount = Math.min(amount, spendable - TX_FEE_LAMPORTS);
+    if (amount < cfg.minLamports) { summary.underfunded = true; summary.skipped.push(`${o.referrerId.slice(-6)}: wallet de pagos sin fondos`); continue; }
     const dest = await destinationWallet(env, db, o.referrerId, treasury, hot);
     if (!dest) { summary.skipped.push(`${o.referrerId.slice(-6)}: sin wallet de destino`); continue; }
 

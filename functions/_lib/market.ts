@@ -9,8 +9,10 @@ type DexPair = {
   pairAddress?: string;
   baseToken?: { address?: string; name?: string; symbol?: string };
   priceUsd?: string;
-  priceChange?: { h24?: number };
+  priceChange?: { h1?: number; h24?: number };
   volume?: { h24?: number };
+  txns?: { h24?: { buys?: number; sells?: number } };
+  pairCreatedAt?: number;
   liquidity?: { usd?: number };
   marketCap?: number;
   fdv?: number;
@@ -28,6 +30,11 @@ export type MarketToken = {
   liquidityUsd: number;
   marketCap: number | null;
   imageUrl: string | null;
+  /** Momento de creación del par (ms epoch) y señales rápidas para el feed de nuevos/tendencia. */
+  pairCreatedAt?: number | null;
+  change1h?: number | null;
+  buys24h?: number | null;
+  sells24h?: number | null;
 };
 
 async function getJson<T>(url: string): Promise<T> {
@@ -81,6 +88,10 @@ async function fetchMarket(kind: 'explore' | 'live'): Promise<MarketToken[]> {
         liquidityUsd: num(pair.liquidity?.usd),
         marketCap: typeof cap === 'number' && Number.isFinite(cap) ? cap : null,
         imageUrl: pair.info?.imageUrl ?? null,
+        pairCreatedAt: typeof pair.pairCreatedAt === 'number' ? pair.pairCreatedAt : null,
+        change1h: typeof pair.priceChange?.h1 === 'number' ? pair.priceChange.h1 : null,
+        buys24h: typeof pair.txns?.h24?.buys === 'number' ? pair.txns.h24.buys : null,
+        sells24h: typeof pair.txns?.h24?.sells === 'number' ? pair.txns.h24.sells : null,
       },
     ];
   });

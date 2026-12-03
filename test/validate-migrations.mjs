@@ -62,9 +62,22 @@ const paid = await db.query(`select paid_lamports from referral_paid where refer
 const tot = await db.query(`select swaps, fee_lamports from platform_fee_totals`);
 process.exitCode ||= 0; { const okv = Number(tot.rows[0]?.fee_lamports) === 10500000; console.log(okv ? 'PASS' : 'FAIL', 'platform_fee_totals view', JSON.stringify(tot.rows, (k, v) => typeof v === 'bigint' ? Number(v) : v)); if (!okv) process.exitCode = 1; }
 { const okv = Number(earn.rows[0]?.fee_lamports) === 8000000; console.log(okv ? 'PASS' : 'FAIL', 'referral_earnings suma las comisiones del referido'); if (!okv) process.exitCode = 1; }
-const rls = await db.query(`select relname, relrowsecurity from pg_class where relname in ('verified_tokens','fee_payments','verification_requests','trades','follows','price_alerts','notifications','referral_codes','referrals','referral_payouts','cron_runs') order by 1`);
+// --- 005 ---
+await ok('moderator role', `insert into staff_roles(user_id,granted_by) values ('m1','admin')`);
+await fails('staff role other than moderator', `insert into staff_roles(user_id,role,granted_by) values ('m2','admin','admin')`);
+await fails('staff role duplicate', `insert into staff_roles(user_id,granted_by) values ('m1','admin')`);
+const pk = 'B' + 'x'.repeat(86), au = 'y'.repeat(22);
+await ok('push subscription', `insert into push_subscriptions(endpoint,user_id,p256dh,auth) values ('https://fcm.googleapis.com/fcm/send/${'a'.repeat(30)}','u','${pk}','${au}')`);
+await fails('push endpoint must be https', `insert into push_subscriptions(endpoint,user_id,p256dh,auth) values ('http://fcm.googleapis.com/fcm/send/${'b'.repeat(30)}','u','${pk}','${au}')`);
+await fails('push subscription duplicate endpoint', `insert into push_subscriptions(endpoint,user_id,p256dh,auth) values ('https://fcm.googleapis.com/fcm/send/${'a'.repeat(30)}','u2','${pk}','${au}')`);
+await fails('push bad key length', `insert into push_subscriptions(endpoint,user_id,p256dh,auth) values ('https://fcm.googleapis.com/fcm/send/${'c'.repeat(30)}','u','short','${au}')`);
+await ok('notification pushed_at column', `update notifications set pushed_at = now() where user_id='u'`);
+await ok('fee payment with hot_lamports split', `insert into fee_payments(signature,user_id,wallet,kind,ref,lamports,treasury,hot_lamports,applied) values ('${'g'.repeat(88)}','b','w','verification','account',100000000,'t',25000000,true)`);
+await fails('negative hot_lamports', `insert into fee_payments(signature,user_id,wallet,kind,ref,lamports,treasury,hot_lamports) values ('${'h'.repeat(88)}','b','w','boost','1',1,'t',-1)`);
+{ const e5 = await db.query(`select fee_lamports from referral_earnings where referrer_id='a'`); const okv = Number(e5.rows[0]?.fee_lamports) === 108000000; console.log(okv ? 'PASS' : 'FAIL', 'referral_earnings (005) suma también las comisiones de verificación/lanzamiento aplicadas', e5.rows[0]?.fee_lamports); if (!okv) process.exitCode = 1; }
+const rls = await db.query(`select relname, relrowsecurity from pg_class where relname in ('staff_roles','push_subscriptions','verified_tokens','fee_payments','verification_requests','trades','follows','price_alerts','notifications','referral_codes','referrals','referral_payouts','cron_runs') order by 1`);
 console.log(rls.rows.map((r) => `${r.relname}: rls=${r.relrowsecurity}`).join(' | '));
 if (rls.rows.some((r) => !r.relrowsecurity)) process.exitCode = 1;
-const pol = await db.query(`select count(*)::int n from pg_policies where tablename in ('verified_tokens','fee_payments','verification_requests','trades','follows','price_alerts','notifications','referral_codes','referrals','referral_payouts','cron_runs')`);
+const pol = await db.query(`select count(*)::int n from pg_policies where tablename in ('staff_roles','push_subscriptions','verified_tokens','fee_payments','verification_requests','trades','follows','price_alerts','notifications','referral_codes','referrals','referral_payouts','cron_runs')`);
 console.log('policies on new tables:', pol.rows[0].n); if (pol.rows[0].n) process.exitCode = 1;
 console.log(process.exitCode ? 'MIGRATION VALIDATION FAILED' : 'MIGRATION VALIDATION OK');

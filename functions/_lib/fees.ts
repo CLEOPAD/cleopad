@@ -17,6 +17,12 @@ export function treasuryOf(env: Env): string | null {
   return t && BASE58.test(t) ? t : null;
 }
 
+/** Wallet de pagos (hot wallet): también recibe parte de las comisiones (reparto en la misma transacción). */
+export function payoutWalletOf(env: Env): string | null {
+  const a = env.PAYOUT_WALLET_ADDRESS?.trim();
+  return a && BASE58.test(a) ? a : null;
+}
+
 export function feeLamports(env: Env, kind: FeeKind): number {
   const raw = kind === 'verification' ? env.FEE_VERIFICATION_SOL : kind === 'launch' ? env.FEE_LAUNCH_SOL : env.FEE_BOOST_SOL;
   return Math.round(parseSol(raw, DEFAULTS[kind]) * LAMPORTS_PER_SOL);
@@ -28,6 +34,7 @@ export function feeConfig(env: Env) {
   return {
     configured: treasury !== null,
     treasury,
+    payoutWallet: payoutWalletOf(env),
     fees: { verification: entry('verification'), launch: entry('launch'), boost: entry('boost') },
   };
 }
@@ -88,13 +95,14 @@ type TxResult = {
 export const SIGNATURE_RE = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/;
 
 /**
- * Verifica on-chain que la firma corresponde a una transferencia confirmada, firmada por `wallet`,
- * de al menos `minLamports` a la tesorería y con el memo esperado. Devuelve los lamports pagados.
+ * Verifica on-chain que la firma corresponde a una transacción confirmada, firmada por `wallet`, que envía en total
+ * al menos `minLamports` a la tesorería y/o a la wallet de pagos (reparto de la comisión) y con el memo esperado.
+ * Devuelve los lamports pagados en total y los que fueron a la wallet de pagos.
  */
 export async function verifyFeeTransaction(
   env: Env,
-  p: { signature: string; wallet: string; treasury: string; minLamports: number; memo: string },
-): Promise<number> {
+  p: { signature: string; wallet: string; treasury: string; payout?: string | null; minLamports: number; memo: string },
+): Promise<{ paid: number; payoutPaid: number }> {
   if (!SIGNATURE_RE.test(p.signature)) throw new HttpError(400, 'La firma de la transacción no es válida.');
   const tx = await rpcWithFallback<TxResult>(env, 'getTransaction', [
     p.signature,
@@ -107,7 +115,8 @@ export async function verifyFeeTransaction(
   const signer = keys.find((k) => k.signer)?.pubkey ?? keys[0]?.pubkey;
   if (!signer || signer !== p.wallet) throw new HttpError(400, 'La transacción no fue firmada por tu wallet.');
 
-  let paid = 0;
+  let toTreasury = 0;
+  let toPayout = 0;
   let memoOk = false;
   for (const ix of message?.instructions ?? []) {
     const parsed = ix.parsed as { type?: string; info?: { source?: string; destination?: string; lamports?: number | string } } | string | undefined;
@@ -115,12 +124,15 @@ export async function verifyFeeTransaction(
     if (ix.program === 'system' && parsed && typeof parsed === 'object' && parsed.type === 'transfer') {
       const { source, destination, lamports } = parsed.info ?? {};
       const amount = Number(lamports);
-      if (source === p.wallet && destination === p.treasury && Number.isSafeInteger(amount) && amount > 0) paid += amount;
+      if (source !== p.wallet || !Number.isSafeInteger(amount) || amount <= 0) continue;
+      if (destination === p.treasury) toTreasury += amount;
+      else if (p.payout && destination === p.payout) toPayout += amount;
     }
   }
+  const paid = toTreasury + toPayout;
   if (paid < p.minLamports) {
-    throw new HttpError(400, `La transacción no envía al menos ${p.minLamports / LAMPORTS_PER_SOL} SOL a la tesorería de CLEOPAD.`);
+    throw new HttpError(400, `La transacción no envía al menos ${p.minLamports / LAMPORTS_PER_SOL} SOL a CLEOPAD (tesorería + wallet de pagos).`);
   }
   if (!memoOk) throw new HttpError(400, 'La transacción no corresponde a esta solicitud (memo distinto). Genera un pago nuevo desde la app.');
-  return paid;
+  return { paid, payoutPaid: toPayout };
 }

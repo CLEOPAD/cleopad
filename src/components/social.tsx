@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { copyText, shareLink } from '@/lib/push';
+import { feedback } from '@/lib/feedback';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePrivy } from '@privy-io/react-auth';
 import { useQueryClient } from '@tanstack/react-query';
-import { Bell, BellRing, Check, Copy, Gift, LoaderCircle, Megaphone, Search, Trophy, UserCheck, UserPlus, Users, X } from 'lucide-react';
+import { Bell, BellRing, Check, Copy, Gift, Share2, LoaderCircle, Megaphone, Search, Trophy, UserCheck, UserPlus, Users, X } from 'lucide-react';
 import {
   claimReferral, fmtPct, fmtSol, fmtUsd, markNotificationsRead, setFollow, useFollows, useLeaderboard, useNotifications, useReferrals, useTokenSearch,
   type LeaderRow,
@@ -68,8 +70,15 @@ export function NotificationsBell() {
   const q = useNotifications(authenticated, user?.id ?? null);
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  const lastUnread = useRef<number | null>(null);
+  const unreadNow = q.data?.unread ?? 0;
+  useEffect(() => {
+    if (!q.data) return;
+    if (lastUnread.current !== null && unreadNow > lastUnread.current) feedback.notify(); // aviso sonoro/háptico de una notificación nueva
+    lastUnread.current = unreadNow;
+  }, [q.data, unreadNow]);
   if (!authenticated) return null;
-  const unread = q.data?.unread ?? 0;
+  const unread = unreadNow;
   const openSheet = async () => {
     setOpen(true);
     if (unread > 0) { await markNotificationsRead().catch(() => undefined); setTimeout(() => void queryClient.invalidateQueries({ queryKey: ['notifications'] }), 1500); }
@@ -121,13 +130,14 @@ export function ReferralCard() {
   const [copied, setCopied] = useState(false);
   if (!authenticated) return null;
   const link = q.data ? `${window.location.origin}/?ref=${q.data.code}` : '';
-  const copy = async () => { try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { notify(link); } };
+  const copy = async () => { if (await copyText(link)) { setCopied(true); feedback.tap(); setTimeout(() => setCopied(false), 1500); } else notify(link); };
+  const share = async () => { const r = await shareLink(link, 'Opera memecoins de Solana en CLEOPAD y gana con tus referidos'); if (r === 'copied') notify('Enlace copiado'); else if (r === 'failed') notify(link); };
   return (
     <section className="neon-card rounded-2xl p-4" data-testid="referral-card">
       <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-300"><Gift size={13} /> Invita y gana</p>
       {q.isLoading || !q.data ? <div className="mt-3 space-y-2"><Skeleton className="h-8 w-40" /><Skeleton className="h-3 w-full" /></div> : <>
         <p className="mt-2 text-sm text-zinc-300">Ganas el <span className="font-bold text-amber-200">{q.data.shareBps / 100}%</span> de las comisiones de trading de quien entre con tu código.</p>
-        <div className="mt-3 flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950 p-2 pl-3"><span className="font-mono text-lg font-black tracking-widest text-amber-200" data-testid="referral-code">{q.data.code}</span><span className="min-w-0 flex-1 truncate font-mono text-[10px] text-zinc-600">{link}</span><button onClick={() => void copy()} className="flex items-center gap-1 rounded-lg bg-amber-300 px-2.5 py-1.5 text-[11px] font-black text-zinc-950">{copied ? <Check size={12} /> : <Copy size={12} />}{copied ? 'Copiado' : 'Copiar'}</button></div>
+        <div className="mt-3 flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950 p-2 pl-3"><span className="font-mono text-lg font-black tracking-widest text-amber-200" data-testid="referral-code">{q.data.code}</span><span className="min-w-0 flex-1 truncate font-mono text-[10px] text-zinc-600">{link}</span><button onClick={() => void copy()} className="flex items-center gap-1 rounded-lg bg-amber-300 px-2.5 py-1.5 text-[11px] font-black text-zinc-950">{copied ? <Check size={12} /> : <Copy size={12} />}{copied ? 'Copiado' : 'Copiar'}</button><button onClick={() => void share()} aria-label="Compartir enlace" className="grid size-8 place-items-center rounded-lg border border-amber-300/40 text-amber-200" data-testid="button-referral-share"><Share2 size={14} /></button></div>
         <div className="mt-3 grid grid-cols-3 gap-2 text-center">
           <div className="rounded-xl bg-zinc-900 p-2"><p className="font-mono text-base font-bold text-zinc-100">{q.data.referredCount}</p><p className="text-[9px] uppercase tracking-wider text-zinc-500">Referidos</p></div>
           <div className="rounded-xl bg-zinc-900 p-2"><p className="font-mono text-base font-bold text-zinc-100">{fmtSol(q.data.feesGeneratedSol, 3)}</p><p className="text-[9px] uppercase tracking-wider text-zinc-500">Comisiones</p></div>
@@ -137,7 +147,7 @@ export function ReferralCard() {
           <div className="rounded-xl bg-lime-300/10 p-2"><p className="font-mono text-sm font-bold text-lime-300">{fmtSol(q.data.paidSol, 4)}</p><p className="text-[9px] uppercase tracking-wider text-zinc-500">Pagado a tu wallet</p></div>
           <div className="rounded-xl bg-zinc-900 p-2"><p className="font-mono text-sm font-bold text-zinc-100">{fmtSol(q.data.pendingSol, 4)}</p><p className="text-[9px] uppercase tracking-wider text-zinc-500">Pendiente</p></div>
         </div>
-        <p className="mt-2 text-[9px] text-zinc-600">Pagos automáticos a tu wallet de Privy cada 15 min cuando lo pendiente supera el mínimo. No tienes que pedir nada.</p>
+        <p className="mt-2 text-[9px] text-zinc-600">Los pagos salen solos a tu wallet de Privy, de las comisiones que entran, cuando lo pendiente supera el mínimo (0.003 SOL). No tienes que pedir nada.</p>
       </>}
     </section>
   );

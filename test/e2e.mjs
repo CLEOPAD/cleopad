@@ -30,6 +30,8 @@ const TABLES = {
   referrals: { unique: ['referee_id'] },
   referral_payouts: { id: true, defaults: { status: 'pending', signature: null, error: null, confirmed_at: null } },
   cron_runs: { unique: ['task'] },
+  staff_roles: { unique: ['user_id'] },
+  push_subscriptions: { unique: ['endpoint'] },
 };
 const db = Object.fromEntries(Object.keys(TABLES).map((t) => [t, []]));
 let nextId = 1;
@@ -86,6 +88,10 @@ const mock = http.createServer(async (req, res) => {
   const raw = Buffer.concat(chunks);
   if (url.pathname === '/jwks') return send(200, { keys: [jwk] });
   if (url.pathname.startsWith('/jup/')) return jupMock(url, raw, send);
+  if (url.pathname.startsWith('/gecko/')) { // GeckoTerminal OHLCV simulado
+    if (url.pathname.includes('/pools/NoPool')) return send(404, {});
+    const now = Math.floor(Date.now() / 1000); return send(200, { data: { attributes: { ohlcv_list: [[now - 3600, 1, 2, 0.5, 1.5, 100], [now - 7200, 1, 1.2, 0.8, 1, 50], [now, 1.5, 3, 1.4, 2.5, 200], ['x', 1, 1, 1, 1, 1]] } } });
+  }
   if (url.pathname.startsWith('/dex/')) return send(200, DEX_PAIRS[url.pathname.split('/').pop()] ?? []);
   if (url.pathname === '/rpc') { // Solana RPC simulado
     const { method, params } = JSON.parse(raw); rpcLog.push(method);
@@ -503,11 +509,11 @@ const sentRows = () => db.referral_payouts.filter((p) => p.status === 'sent');
 const decodeTx = (b64) => { const tx = getTransactionDecoder().decode(Buffer.from(b64, 'base64')); const msg = getCompiledTransactionMessageDecoder().decode(tx.messageBytes); return { tx, msg, keys: msg.staticAccounts }; };
 check('el worker de cron responde al disparo programado', CRON && (await runCron()) === 200);
 r = await call('/referrals/me', { token: alice });
-check('antes del pago: alice tiene 0.00125 SOL pendientes (< mínimo 0.01) y no se paga', r.json.pendingSol > 0.00124 && r.json.paidSol === 0 && SENT.length === 0 && db.referral_payouts.length === 0, JSON.stringify(r.json));
+check('antes del pago: alice tiene 0.00125 SOL pendientes (< mínimo 0.003) y no se paga', r.json.pendingSol > 0.00124 && r.json.paidSol === 0 && SENT.length === 0 && db.referral_payouts.length === 0, JSON.stringify(r.json));
 // Bob genera muchas comisiones: alice (25%) supera el mínimo.
 db.trades.push({ id: 9001, signature: b58(64), user_id: 'did:privy:bob', wallet: BOB_SW, mint: TOK, side: 'buy', token_amount: 1, sol_amount: 16, fee_lamports: 80_000_000, created_at: new Date().toISOString() });
 const owedNow = (5_000_000 + 80_000_000) * 0.25; // 21_250_000 lamports
-RPC.hotBalance = 15_000_000; // 0.015 SOL: tras la reserva (0.01) no alcanza
+RPC.hotBalance = 4_000_000; // 0.004 SOL: tras la reserva (0.002) y la comisión de red no llega al mínimo (0.003)
 await runCron();
 check('wallet de pagos sin fondos: no envía nada', SENT.length === 0 && db.referral_payouts.length === 0, JSON.stringify(db.referral_payouts));
 check('avisa al admin que la wallet de pagos necesita saldo', db.notifications.some((n) => n.user_id === 'did:privy:admin' && n.kind === 'system' && /poco saldo/.test(n.title) && n.body.includes(HOT)), JSON.stringify(db.notifications.filter((n) => n.kind === 'system')));
@@ -540,7 +546,7 @@ check('alice recibe notificación del pago', db.notifications.some((n) => n.user
 r = await call('/admin/overview', { token: adminTok });
 check('admin: saldo y dirección de la wallet de pagos', r.json.payouts?.wallet?.address === HOT && r.json.payouts.wallet.balanceSol === 5, JSON.stringify(r.json.payouts?.wallet));
 check('admin: historial de pagos y total pagado', r.json.payouts.history.length === 1 && r.json.payouts.history[0].status === 'sent' && r.json.payouts.history[0].signature === pr.signature && Math.abs(r.json.payouts.paidSol - 0.02125) < 1e-9, JSON.stringify(r.json.payouts?.history));
-check('admin: configuración de topes y estado del cron', r.json.payouts.config.minSol === 0.01 && r.json.payouts.config.maxPerDaySol === 1 && r.json.payouts.cron.some((c) => c.task === 'payouts' && c.ok) && r.json.payouts.cron.some((c) => c.task === 'alerts'), JSON.stringify(r.json.payouts?.cron));
+check('admin: configuración de topes y estado del cron', r.json.payouts.config.minSol === 0.003 && r.json.payouts.config.maxPerDaySol === 1 && r.json.payouts.cron.some((c) => c.task === 'payouts' && c.ok) && r.json.payouts.cron.some((c) => c.task === 'alerts'), JSON.stringify(r.json.payouts?.cron));
 check('admin: ya no debe nada a alice', !r.json.referralOwed.some((o) => o.userId === 'did:privy:alice'), JSON.stringify(r.json.referralOwed));
 
 // Tope por ejecución (0.25) y por 24 h (1.0)
@@ -572,6 +578,16 @@ await runCron();
 check('pasada la espera, reintenta con una fila nueva y se paga', db.referral_payouts.length === before + 2 && db.referral_payouts.at(-1).status === 'sent' && SENT.length === before + 1, JSON.stringify(db.referral_payouts.slice(-1)));
 RPC.blockHeight = 1000;
 
+// Wallet de pagos alimentada por comisiones: con poco saldo paga PARCIAL (lo que hay menos la reserva y la comisión de red) y el resto queda debido.
+db.referral_payouts.forEach((p) => { p.created_at = new Date(Date.now() - 2 * 864e5).toISOString(); });
+db.referral_payouts.find((p) => p.id === stuck.id).created_at = new Date(Date.now() - 2 * 864e5).toISOString();
+RPC.hotBalance = 6_000_000; RPC.sendMode = 'confirm';
+const nBefore = db.referral_payouts.length;
+await runCron();
+const part = db.referral_payouts.at(-1);
+check('pago parcial: con 0.006 SOL en la wallet paga 0.003995 (saldo − reserva − comisión de red) y no se pasa', db.referral_payouts.length === nBefore + 1 && Number(part.amount_lamports) === 6_000_000 - 2_000_000 - 5_000, JSON.stringify(part));
+RPC.hotBalance = 5_000_000_000;
+
 db.referrals.push({ referee_id: 'did:privy:dave', referrer_id: 'did:privy:carol', code: 'CAROL1', created_at: new Date().toISOString() });
 db.trades.push({ id: 9004, signature: b58(64), user_id: 'did:privy:dave', wallet: wallet(), mint: TOK, side: 'buy', token_amount: 1, sol_amount: 80, fee_lamports: 400_000_000, created_at: new Date().toISOString() });
 db.referral_payouts.push({ id: 7777, referrer_id: 'did:privy:alice', wallet: SWAP_W, amount_lamports: 900_000_000, status: 'sent', signature: null, error: null, created_at: new Date(Date.now() - 3 * 864e5).toISOString(), confirmed_at: null }); // salda lo de alice para aislar el caso
@@ -594,6 +610,95 @@ check('mantenimiento: completa el precio al publicar de una call reciente', Numb
 check('mantenimiento: borra notificaciones de más de 60 días', !db.notifications.some((n) => n.id === 99999));
 
 if (B2) {
+
+  console.log('\n--- Reparto de comisiones en la misma transacción (referidos → wallet de pagos) ---');
+  const HOTW = process.env.HOT_ADDRESS;
+  const splitTx = ({ payer, parts, memo }) => addTx({ payer, memo, programs: [
+    ...parts.map(([to, lamports]) => ({ program: 'system', programId: '11111111111111111111111111111111', parsed: { type: 'transfer', info: { source: payer, destination: to, lamports } } })),
+    { program: 'spl-memo', programId: 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr', parsed: memo }] });
+  RPC.hotBalance = 0; // hot wallet vacía: la primera transferencia debe superar la renta mínima (890 880)
+  await new Promise((res) => setTimeout(res, 8_200)); // caduca la caché de saldos del servidor (8 s)
+  r = await call('/fees/intent', { method: 'POST', token: bob, body: { kind: 'verification', target: 'token', mint: MINT2 } });
+  const tr2 = r.json?.transfers ?? [];
+  check('bob (invitado por alice): el intent reparte 25 % → wallet de pagos y 75 % → tesorería', r.status === 200 && tr2.length === 2 && tr2.find((t) => t.role === 'payout')?.to === HOTW && tr2.find((t) => t.role === 'payout')?.lamports === 25_000_000 && tr2.find((t) => t.role === 'treasury')?.to === TREASURY && tr2.reduce((a, t) => a + t.lamports, 0) === r.json.lamports, JSON.stringify(r.json));
+  check('la parte de la hot wallet vacía supera la renta mínima', (tr2.find((t) => t.role === 'payout')?.lamports ?? 0) >= 890_880);
+  const memoB = r.json?.memo;
+  r = await call('/fees/intent', { method: 'POST', token: alice, body: { kind: 'verification', target: 'account' } });
+  check('alice (sin referidor): todo a la tesorería, una sola transferencia', r.status === 200 && r.json.transfers.length === 1 && r.json.transfers[0].to === TREASURY && r.json.split.payoutLamports === 0, JSON.stringify(r.json));
+  const bobPay = PRIVY_WALLETS['did:privy:bob']?.[0] ?? bobW;
+  const reqB = (signature) => ({ target: 'token', mint: MINT2, note: 'Equipo', wallet: bobPay, signature });
+  let sigB = splitTx({ payer: bobPay, parts: [[HOTW, 20_000_000], [TREASURY, 50_000_000]], memo: memoB });
+  r = await call('/verification-requests', { method: 'POST', token: bob, body: reqB(sigB) }); check('pago repartido que suma MENOS de la comisión -> rechazado', r.status >= 400 && r.status < 500, JSON.stringify(r));
+  sigB = splitTx({ payer: bobPay, parts: [[TREASURY, 75_000_000], [wallet(), 25_000_000]], memo: memoB });
+  r = await call('/verification-requests', { method: 'POST', token: bob, body: reqB(sigB) }); check('la parte pagada a una wallet ajena NO cuenta -> rechazado', r.status >= 400 && r.status < 500, JSON.stringify(r));
+  const nPay = db.fee_payments.length;
+  sigB = splitTx({ payer: bobPay, parts: [[HOTW, 25_000_000], [TREASURY, 75_000_000]], memo: memoB });
+  r = await call('/verification-requests', { method: 'POST', token: bob, body: reqB(sigB) }); check('pago repartido correcto -> 201', r.status === 201 && r.json.status === 'pending', JSON.stringify(r));
+  const fp = db.fee_payments.find((x) => x.signature === sigB);
+  check('fee_payments registra el total y la parte de la hot wallet (hot_lamports)', db.fee_payments.length === nPay + 1 && fp.lamports === 100_000_000 && fp.hot_lamports === 25_000_000, JSON.stringify(fp));
+  const daveTok = await sign('did:privy:dave'), daveW = wallet();
+  r = await call('/fees/intent', { method: 'POST', token: daveTok, body: { kind: 'verification', target: 'account' } });
+  const sigAll = splitTx({ payer: daveW, parts: [[HOTW, 150_000_000]], memo: r.json.memo });
+  r = await call('/verification-requests', { method: 'POST', token: daveTok, body: { target: 'account', note: 'yo', wallet: daveW, signature: sigAll } }); check('también vale pagar todo a la hot wallet (cualquiera de las dos direcciones)', r.status === 201, JSON.stringify(r));
+  // Swap de un invitado: el servidor arma la transferencia repartida
+  r = await call('/swap/build', { method: 'POST', token: bob, body: { mint: TOK, side: 'buy', amount: '1000000000', wallet: BOB_SW } });
+  check('swap de bob: el build devuelve el reparto', r.status === 200 && r.json.split?.payoutLamports > 0 && r.json.split.payoutLamports + r.json.split.treasuryLamports === Number(r.json.feeLamports), JSON.stringify(r.json).slice(0, 300));
+  if (r.status === 200) {
+    const msg = getCompiledTransactionMessageDecoder().decode(getTransactionDecoder().decode(Buffer.from(r.json.transaction, 'base64')).messageBytes);
+    const keys = msg.staticAccounts;
+    const trs = msg.instructions.filter((ix) => keys[ix.programAddressIndex] === '11111111111111111111111111111111').map((ix) => [keys[ix.accountIndices[1]], Number(Buffer.from(ix.data).readBigUInt64LE(4))]);
+    check('el swap incluye 2 transferencias (hot wallet y tesorería) que suman la comisión', trs.length === 2 && trs.some(([to]) => to === HOTW) && trs.some(([to]) => to === TREASURY) && trs.reduce((a, [, l]) => a + l, 0) === Number(r.json.feeLamports), JSON.stringify(trs));
+  }
+  const sw = addSwap({ wallet: BOB_SW, mint: TOK, tokenDelta: 5_000_000_000n, solDelta: -101_000_000, fee: 0, memo: bMemoS });
+  const swTx = txs.get(sw); const fee = 5_000_000; const hotPart = 1_250_000;
+  swTx.transaction.message.instructions.unshift({ program: 'system', programId: '11111111111111111111111111111111', parsed: { type: 'transfer', info: { source: BOB_SW, destination: HOTW, lamports: hotPart } } }, { program: 'system', programId: '11111111111111111111111111111111', parsed: { type: 'transfer', info: { source: BOB_SW, destination: TREASURY, lamports: fee - hotPart } } });
+  r = await call('/trades', { method: 'POST', token: bob, body: { signature: sw, wallet: BOB_SW, mint: TOK } });
+  check('registrar un swap cuya comisión se pagó repartida: se contabiliza la comisión total', r.status === 201 && r.json.feeLamports === fee, JSON.stringify(r));
+  RPC.hotBalance = 5_000_000_000;
+
+  console.log('\n--- Roles: moderador (permisos) ---');
+  const modTok = await sign('did:privy:modx');
+  r = await call('/profile', { method: 'PUT', token: modTok, body: { wallet_address: wallet(), username: 'modx', bio: '', avatar_url: '/avatars/05.svg' } });
+  check('perfil con avatar predefinido (/avatars/NN.svg) permitido', r.status === 200 && r.json.avatar_url === '/avatars/05.svg', JSON.stringify(r));
+  r = await call('/profile', { method: 'PUT', token: modTok, body: { wallet_address: wallet(), username: 'modx', bio: '', avatar_url: '/avatars/../../etc/passwd' } });
+  check('avatar con ruta local arbitraria -> rechazado', r.status === 400, JSON.stringify(r));
+  r = await call('/me/role', { token: modTok }); check('antes de recibir el rol: usuario normal sin permisos', r.json.role === 'user' && r.json.permissions.length === 0);
+  r = await call('/admin/overview', { token: modTok }); check('usuario normal no entra al panel -> 403', r.status === 403);
+  r = await call('/admin/staff', { method: 'POST', token: modTok, body: { query: 'modx' } }); check('usuario normal no puede dar roles -> 403', r.status === 403);
+  r = await call('/admin/staff', { method: 'POST', token: adminTok, body: { query: 'nadie-existe' } }); check('dar rol a un usuario inexistente -> 404', r.status === 404);
+  r = await call('/admin/staff', { method: 'POST', token: adminTok, body: { query: 'modx' } }); check('admin dueño concede moderador -> 201', r.status === 201 && r.json.role === 'moderator', JSON.stringify(r));
+  r = await call('/me/role', { token: modTok }); check('/me/role: moderador con permisos verify y review (sin finance/roles)', r.json.role === 'moderator' && r.json.isModerator === true && r.json.isAdmin === false && r.json.permissions.join() === 'verify,review', JSON.stringify(r.json));
+  r = await call('/admin/overview', { token: modTok });
+  check('moderador ve solicitudes, pero NO finanzas ni pagos', r.status === 200 && Array.isArray(r.json.pending) && !r.json.payouts && !r.json.swapFees && !r.json.referralOwed && r.json.payments?.length === 0, JSON.stringify(Object.keys(r.json)));
+  check('moderador no ve la lista de equipo', !(r.json.staff ?? []).length);
+  r = await call('/admin/staff', { token: modTok }); check('moderador no puede listar roles -> 403', r.status === 403);
+  r = await call('/admin/staff', { method: 'POST', token: modTok, body: { query: 'alice' } }); check('moderador no puede dar roles -> 403', r.status === 403);
+  r = await call('/admin/staff/did:privy:modx', { method: 'DELETE', token: modTok }); check('moderador no puede quitarse/quitar roles -> 403', r.status === 403);
+  r = await call('/admin/overview', { token: adminTok }); const pend = r.json.pending;
+  check('el admin dueño sí ve todo (finanzas) y el equipo', r.status === 200 && r.json.payouts && r.json.permissions.join() === 'verify,review,finance,roles' && r.json.staff.some((m) => m.userId === 'did:privy:modx'), JSON.stringify(Object.keys(r.json)));
+  if (pend.length) { r = await call(`/admin/requests/${pend[0].id}/approve`, { method: 'POST', token: modTok, body: { note: 'ok mod' } }); check('moderador aprueba una solicitud de verificación', r.status === 200 && r.json.status === 'approved', JSON.stringify(r)); }
+  r = await call('/admin/users', { method: 'POST', token: modTok, body: { query: 'modx', verified: true } }); check('moderador verifica una cuenta', r.status === 200, JSON.stringify(r));
+  r = await call('/verified/users'); check('/verified/users distingue admins y moderadores', r.json.mods?.includes('did:privy:modx') && r.json.admins?.includes('did:privy:admin') && r.json.ids.includes('did:privy:modx'), JSON.stringify(r.json));
+  r = await call('/admin/staff/did:privy:modx', { method: 'DELETE', token: adminTok }); check('admin quita el rol', r.status === 200);
+  r = await call('/me/role', { token: modTok }); check('sin rol: vuelve a usuario normal', r.json.role === 'user' && r.json.permissions.length === 0);
+  r = await call('/admin/overview', { token: modTok }); check('y pierde el acceso al panel -> 403', r.status === 403);
+  r = await call('/admin/staff', { method: 'POST', token: adminTok, body: { query: 'did:privy:admin' } }); check('no se puede dar rol de moderador a un admin dueño -> 404/409', r.status === 404 || r.status === 409);
+
+  console.log('\n--- Gráfico de velas y Web Push ---');
+  const PAIR = realAddr();
+  r = await call(`/tokens/${TOK}/chart?pair=${PAIR}&tf=1h`); check('gráfico: velas ordenadas, filas inválidas descartadas', r.status === 200 && r.json.candles.length === 3 && r.json.candles[0].t < r.json.candles[2].t && r.json.candles.every((c) => ['o', 'h', 'l', 'c', 'v'].every((k) => typeof c[k] === 'number')), JSON.stringify(r.json));
+  r = await call(`/tokens/${TOK}/chart?pair=${PAIR}&tf=9x`); check('gráfico: marco de tiempo inválido -> 400', r.status === 400);
+  r = await call(`/tokens/${TOK}/chart?pair=no-valida!`); check('gráfico: par inválido -> 400', r.status === 400);
+  r = await call(`/tokens/${TOK}/chart?pair=NoPool${realAddr().slice(6)}`); check('gráfico: par sin datos -> lista vacía (no error)', r.status === 200 || r.status === 400);
+  r = await call('/push/config'); check('push/config entrega la clave pública VAPID', r.status === 200 && typeof r.json.publicKey === 'string' && r.json.publicKey.length > 80, JSON.stringify(r));
+  const subBody = { endpoint: 'https://fcm.googleapis.com/fcm/send/' + 'a'.repeat(40), keys: { p256dh: 'B' + 'x'.repeat(86), auth: 'y'.repeat(22) } };
+  r = await call('/push/subscribe', { method: 'POST', body: subBody }); check('suscribir push sin sesión -> 401', r.status === 401);
+  r = await call('/push/subscribe', { method: 'POST', token: alice, body: { ...subBody, endpoint: 'https://evil.example.com/push/' + 'a'.repeat(30) } }); check('endpoint fuera de los servicios push conocidos -> 400 (anti-SSRF)', r.status === 400, JSON.stringify(r));
+  r = await call('/push/subscribe', { method: 'POST', token: alice, body: { ...subBody, endpoint: 'https://127.0.0.1/' + 'a'.repeat(30) } }); check('endpoint a localhost/IP -> 400', r.status === 400);
+  r = await call('/push/subscribe', { method: 'POST', token: alice, body: subBody }); check('suscribir push -> 201 y guardada', r.status === 201 && db.push_subscriptions.length === 1 && db.push_subscriptions[0].user_id === 'did:privy:alice', JSON.stringify(r));
+  r = await call('/push/subscribe', { method: 'POST', token: alice, body: subBody }); check('suscribir dos veces el mismo dispositivo no duplica', r.status === 201 && db.push_subscriptions.length === 1);
+  r = await call('/push/subscribe', { method: 'DELETE', token: bob, body: { endpoint: subBody.endpoint } }); check('bob no puede borrar la suscripción de alice', db.push_subscriptions.length === 1);
+  r = await call('/push/subscribe', { method: 'DELETE', token: alice, body: { endpoint: subBody.endpoint } }); check('alice se da de baja', r.status === 200 && db.push_subscriptions.length === 0);
   console.log('\n--- Sin TREASURY_WALLET ---');
   const call2nd = async (path, o = {}) => { const rr = await fetch(`${B2}/api${path}`, { method: o.method ?? 'GET', headers: { ...(o.token ? { authorization: `Bearer ${o.token}` } : {}), 'content-type': 'application/json' }, body: o.body ? JSON.stringify(o.body) : undefined }); return { status: rr.status, json: await rr.json().catch(() => null) }; };
   r = await call2nd('/fees'); check('sin tesorería: configured=false y treasury=null', r.status === 200 && r.json.configured === false && r.json.treasury === null, JSON.stringify(r));

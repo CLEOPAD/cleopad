@@ -1,0 +1,25 @@
+{
+  "name": "CLEOPAD — Terminal social de Solana",
+  "short_name": "CLEOPAD",
+  "description": "Explora tokens de Solana, opera con Jupiter, sigue calls y gana con tus referidos.",
+  "lang": "es",
+  "id": "/",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0d0d0f",
+  "theme_color": "#0d0d0f",
+  "categories": ["finance", "social"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Explorar", "url": "/?tab=explorar", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Cartera", "url": "/?tab=cartera", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Calls", "url": "/?tab=calls", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

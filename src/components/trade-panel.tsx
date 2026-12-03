@@ -8,6 +8,7 @@ import {
 } from '@/lib/api-v2';
 import type { MarketToken } from '@/lib/api';
 import { useSwapper, type SwapPhase } from '@/lib/trade';
+import { feedback } from '@/lib/feedback';
 import { useApp } from '@/lib/app-context';
 
 const SLIPPAGE_KEY = 'cleopad:slippageBps';
@@ -69,11 +70,11 @@ export function TradePanel({ token }: { token: MarketToken }) {
     setError(null); setLastSig(null);
     try {
       const { signature, trade } = await swapper.swap({ mint: token.address, side, amount: rawAmount, slippageBps }, setPhase);
-      setLastSig(signature);
+      setLastSig(signature); feedback.success();
       notify(trade ? `${side === 'buy' ? 'Compraste' : 'Vendiste'} $${token.symbol}` : 'Swap enviado. Se reflejará en tu cartera en unos segundos.');
       void queryClient.invalidateQueries({ queryKey: ['portfolio'] });
     } catch (e) {
-      setPhase('idle');
+      setPhase('idle'); feedback.error();
       setError(e instanceof Error ? e.message : 'No se pudo completar el swap.');
     }
   };

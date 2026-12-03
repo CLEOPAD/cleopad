@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, Check, Coins, Crown, LoaderCircle, ShieldCheck, ShieldOff, Wallet, X } from 'lucide-react';
+import { ArrowUpRight, Check, Coins, Crown, LoaderCircle, ShieldCheck, ShieldOff, UserPlus, Users, Wallet, X } from 'lucide-react';
+import { adminAddStaff, adminRemoveStaff } from '@/lib/api-v3';
 import {
   adminResolveRequest,
   adminSetTokenVerified,
@@ -12,7 +13,7 @@ import {
 import { useApp } from '@/lib/app-context';
 import { VerifiedBadge } from '@/components/verified';
 
-type Tab = 'solicitudes' | 'verificados' | 'pagos';
+type Tab = 'solicitudes' | 'verificados' | 'pagos' | 'equipo';
 const short = (v: string, a = 6, b = 5) => (v.length > a + b + 2 ? `${v.slice(0, a)}…${v.slice(-b)}` : v);
 const when = (iso: string) => new Date(iso).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' });
 const KIND_LABEL: Record<string, string> = { verification: 'Verificación', launch: 'Envío de borrador', boost: 'Boost de call' };
@@ -25,8 +26,12 @@ export function AdminPanel() {
   const [tab, setTab] = useState<Tab>('solicitudes');
   const [mint, setMint] = useState('');
   const [account, setAccount] = useState('');
+  const [modQuery, setModQuery] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const data = overview.data;
+  const canFinance = data?.permissions?.includes('finance') ?? true; // mientras carga, no oculta nada
+  const canRoles = data?.permissions?.includes('roles') ?? false;
+  const isMod = data?.role === 'moderator';
 
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: getAdminOverviewQueryKey() });
@@ -48,24 +53,27 @@ export function AdminPanel() {
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: 'solicitudes', label: 'Solicitudes', count: data?.pending.length },
     { id: 'verificados', label: 'Verificados' },
-    { id: 'pagos', label: 'Pagos' },
+    ...(canFinance ? [{ id: 'pagos' as Tab, label: 'Pagos' }] : []),
+    ...(canRoles ? [{ id: 'equipo' as Tab, label: 'Equipo', count: data?.staff?.length }] : []),
   ];
 
   return (
     <section className="overflow-hidden rounded-3xl border border-amber-300/40 bg-gradient-to-b from-amber-300/10 via-zinc-900/80 to-zinc-900/80 shadow-[0_0_30px_rgba(251,191,36,.08)]" data-testid="panel-admin">
       <div className="flex items-center gap-3 border-b border-amber-300/20 px-4 py-4">
         <span className="grid size-10 place-items-center rounded-xl bg-amber-300 text-zinc-950"><Crown size={19} strokeWidth={2.6} /></span>
-        <div><p className="text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">Solo para ti</p><h2 className="text-lg font-black tracking-tight text-zinc-100">Panel de administrador</h2></div>
+        <div><p className="text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">{isMod ? 'Equipo CLEOPAD' : 'Solo para ti'}</p><h2 className="text-lg font-black tracking-tight text-zinc-100">{isMod ? 'Panel de moderación' : 'Panel de administrador'}</h2></div>
       </div>
 
+      {canFinance && <>
       <div className="grid grid-cols-2 gap-2 px-4 pt-4">
         <div className="rounded-xl border border-amber-300/20 bg-zinc-950/60 p-3"><p className="text-[9px] uppercase tracking-wider text-zinc-500">Recaudado</p><p className="mt-1 font-mono text-lg font-bold text-amber-200" data-testid="text-admin-total">{data ? sol(data.totals.sol) : '…'}</p></div>
         <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3"><p className="text-[9px] uppercase tracking-wider text-zinc-500">Pagos recibidos</p><p className="mt-1 font-mono text-lg font-bold text-zinc-100">{data ? data.totals.count : '…'}</p></div>
       </div>
+      </>}
 
-      <div className="mt-4 flex gap-1.5 px-4">
+      <div className="mt-4 flex flex-wrap gap-1.5 px-4">
         {tabs.map((t) => (
-          <button key={t.id} onClick={() => setTab(t.id)} className={`flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold ${tab === t.id ? 'bg-amber-300 text-zinc-950' : 'border border-zinc-800 text-zinc-400'}`} data-testid={`admin-tab-${t.id}`}>
+          <button key={t.id} onClick={() => setTab(t.id)} className={`flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold ${tab === t.id ? 'bg-amber-300 text-zinc-950' : 'border border-zinc-800 text-zinc-400'}`} data-testid={`admin-tab-${t.id}`}>
             {t.label}{t.count ? <span className={`rounded-full px-1.5 text-[10px] ${tab === t.id ? 'bg-zinc-950/20' : 'bg-amber-300/20 text-amber-200'}`}>{t.count}</span> : null}
           </button>
         ))}
@@ -117,6 +125,21 @@ export function AdminPanel() {
           {data.verifiedUsers.map((u) => <div key={u.userId} className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2.5"><span className="flex min-w-0 items-center gap-1.5 text-xs text-zinc-300"><VerifiedBadge size={13} /><span className="truncate">{u.username || short(u.userId, 12, 6)}</span></span><button onClick={() => void run(`rmu${u.userId}`, () => adminSetUserVerified(u.userId, false), 'Verificación quitada')} className="text-[10px] font-bold text-red-300">Quitar</button></div>)}
         </>)}
 
+        {data && tab === 'equipo' && canRoles && (<>
+          <form onSubmit={(e) => { e.preventDefault(); void run('mod', () => adminAddStaff(modQuery.trim()), 'Moderador añadido').then(() => setModQuery('')); }} className="space-y-2 rounded-2xl border border-zinc-800 bg-zinc-950/70 p-3.5" data-testid="form-add-mod">
+            <p className="flex items-center gap-1.5 text-xs font-bold text-zinc-200"><UserPlus size={14} className="text-fuchsia-300" /> Dar rol de moderador</p>
+            <p className="text-[11px] leading-relaxed text-zinc-500">Un moderador puede verificar tokens y cuentas y resolver solicitudes. No ve pagos, finanzas ni puede dar roles.</p>
+            <input value={modQuery} onChange={(e) => setModQuery(e.target.value)} placeholder="Usuario, wallet o did:privy:…" className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs text-zinc-100 outline-none focus:border-fuchsia-300" data-testid="input-mod-query" />
+            <button disabled={busy !== null || !modQuery.trim()} className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-fuchsia-300 py-2.5 text-xs font-black text-zinc-950 disabled:opacity-50" data-testid="button-add-mod">{busy === 'mod' ? <LoaderCircle size={14} className="animate-spin" /> : <UserPlus size={14} />} Añadir moderador</button>
+          </form>
+          {(data.staff ?? []).length === 0 ? <p className="rounded-xl border border-zinc-800 bg-zinc-950/50 p-4 text-center text-xs text-zinc-500">Aún no tienes moderadores.</p> : (data.staff ?? []).map((m) => (
+            <div key={m.userId} className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/70 p-3" data-testid={`mod-${m.userId}`}>
+              <div className="min-w-0"><p className="flex items-center gap-1.5 truncate font-mono text-[11px] text-zinc-200"><Users size={12} className="text-fuchsia-300" /> {short(m.userId, 14, 8)}</p><p className="text-[10px] text-zinc-600">Moderador · desde {when(m.createdAt)}</p></div>
+              <button disabled={busy !== null} onClick={() => void run(`rm${m.userId}`, () => adminRemoveStaff(m.userId), 'Rol quitado')} className="rounded-lg border border-red-300/30 px-2.5 py-1.5 text-[11px] font-bold text-red-200 disabled:opacity-50">Quitar</button>
+            </div>
+          ))}
+        </>)}
+
         {data && tab === 'pagos' && (<>
           <div className="rounded-2xl border border-amber-300/20 bg-zinc-950/70 p-3.5" data-testid="admin-fee-totals">
             <p className="flex items-center gap-2 text-xs font-bold text-amber-200"><Coins size={14} /> Total recaudado: {sol(data.totals.sol)}</p>
@@ -131,7 +154,7 @@ export function AdminPanel() {
             <div className="rounded-2xl border border-cyan-300/20 bg-zinc-950/70 p-3.5" data-testid="admin-payouts">
               <p className="flex items-center gap-2 text-xs font-bold text-cyan-200"><Wallet size={14} /> Pagos automáticos de referidos</p>
               {data.payouts.wallet ? <div className="mt-2 rounded-xl bg-zinc-900 p-2.5">
-                <p className="text-[9px] uppercase tracking-wider text-zinc-500">Wallet de pagos (caliente · envía SOL aquí)</p>
+                <p className="text-[9px] uppercase tracking-wider text-zinc-500">Wallet de pagos · se llena sola con las comisiones de referidos</p>
                 <p className="mt-1 break-all font-mono text-[10px] text-zinc-300" data-testid="payout-address">{data.payouts.wallet.address}</p>
                 <p className={`mt-1 font-mono text-sm font-bold ${(data.payouts.wallet.balanceSol ?? 0) < data.payouts.config.reserveSol * 3 ? 'text-red-300' : 'text-lime-300'}`} data-testid="payout-balance">{data.payouts.wallet.balanceSol === null ? 'Saldo no disponible' : `Saldo: ${sol(data.payouts.wallet.balanceSol)}`}</p>
               </div> : <p className="mt-2 text-[11px] text-amber-200">Wallet de pagos no configurada (PAYOUT_WALLET_ADDRESS).</p>}

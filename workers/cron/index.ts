@@ -8,6 +8,10 @@ import { Supabase } from '../../functions/_lib/supabase';
 import { evaluateAlerts } from '../../functions/_lib/alerts';
 import { runPayouts } from '../../functions/_lib/payout-run';
 import { usdPrices } from '../../functions/_lib/jupiter';
+import { dispatchPush } from '../../functions/_lib/push';
+
+/** Cron rápido (cada 5 min): alertas de precio + Web Push. El lento (cada 15 min) hace todo. */
+const FAST_CRON = '*/5 * * * *';
 
 const enc = encodeURIComponent;
 
@@ -30,14 +34,16 @@ async function maintenance(env: Env, db: Supabase) {
   return out;
 }
 
-export async function runAll(env: Env) {
+export async function runAll(env: Env, cron?: string) {
   const db = new Supabase(env);
   const results: Record<string, unknown> = {};
-  const tasks: [string, () => Promise<unknown>][] = [
+  const all: [string, () => Promise<unknown>][] = [
     ['alerts', async () => ({ fired: await evaluateAlerts(env, db) })],
     ['payouts', () => runPayouts(env, db)],
+    ['push', () => dispatchPush(env, db)],
     ['maintenance', () => maintenance(env, db)],
   ];
+  const tasks = cron === FAST_CRON ? all.filter(([name]) => name === 'alerts' || name === 'push') : all;
   for (const [name, fn] of tasks) {
     try { const r = await fn(); results[name] = r; await record(db, name, true, r); }
     catch (e) { const message = e instanceof Error ? e.message : String(e); console.error(`cron ${name} failed:`, message); results[name] = { error: message }; await record(db, name, false, { error: message.slice(0, 300) }); }
@@ -46,8 +52,8 @@ export async function runAll(env: Env) {
 }
 
 export default {
-  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(runAll(env));
+  async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(runAll(env, event.cron));
   },
   async fetch() {
     return new Response('cleopad-cron: solo se ejecuta por Cron Trigger.', { status: 404 });
