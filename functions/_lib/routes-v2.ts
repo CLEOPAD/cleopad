@@ -18,6 +18,7 @@ import {
   tokenInfos, usdPrices, validateSwap, verifySwap, type JupToken,
 } from './jupiter';
 import { majorUsdPrices, majorsMatching } from './majors';
+import { notifyFollowersOfBuy } from './routes-v4';
 
 const enc = encodeURIComponent;
 const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -131,10 +132,10 @@ async function holdingsOf(env: Env, wallet: string): Promise<{ sol: number; toke
   return { sol: (bal?.value ?? 0) / LAMPORTS_PER_SOL, tokens: [...map.values()].filter((t) => t.amount > 0) };
 }
 
-type TradeRow = { mint: string; side: 'buy' | 'sell'; token_amount: number | string; sol_amount: number | string; fee_lamports: number | string; created_at: string };
+export type TradeRow = { mint: string; side: 'buy' | 'sell'; token_amount: number | string; sol_amount: number | string; fee_lamports: number | string; created_at: string };
 
 /** Costo promedio por token (en SOL) a partir de los swaps hechos en CLEOPAD. */
-function costBasis(trades: TradeRow[]) {
+export function costBasis(trades: TradeRow[]) {
   const per = new Map<string, { qty: number; cost: number; realized: number; bought: number }>();
   for (const t of [...trades].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
     const s = per.get(t.mint) ?? { qty: 0, cost: 0, realized: 0, bought: 0 };
@@ -298,6 +299,7 @@ export async function routeV2(request: Request, env: Env, segments: string[]): P
       method: 'POST', prefer: 'return=representation',
       body: { signature, user_id: userId, wallet, mint, side: t.side, token_amount: t.tokenAmount, sol_amount: t.solAmount, fee_lamports: t.feeLamports, price_sol: t.priceSol },
     });
+    if (t.side === 'buy') await notifyFollowersOfBuy(env, db, userId, mint, Number(t.solAmount));
     return json({ id: row.id, ...t }, 201);
   }
   if (a === 'trades' && !b && method === 'GET') {

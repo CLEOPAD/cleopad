@@ -22,6 +22,10 @@ export type AppCtx = {
   requestPay: (request: PayRequest) => void;
   openToken: (token: MarketToken) => void;
   notify: (message: string) => void;
+  /** Abre el perfil público de un trader. */
+  openTrader: (userId: string) => void;
+  /** Abre la hoja «Comprar SOL» (P2P de terceros + tu dirección). */
+  openBuySol: () => void;
 };
 
 const Ctx = createContext<AppCtx | null>(null);

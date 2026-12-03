@@ -22,7 +22,7 @@ export function Skeleton({ className = '' }: { className?: string }) {
 /** Comprar / vender cualquier token de Solana vía Jupiter, firmado con la wallet de Privy. */
 export function TradePanel({ token, curve }: { token: MarketToken; curve?: LaunchInfo | null }) {
   const { authenticated, login, user } = usePrivy();
-  const { wallet, notify } = useApp();
+  const { wallet, notify, openBuySol } = useApp();
   const queryClient = useQueryClient();
   const config = useSwapConfig();
   const detail = useTokenDetail(token.address);
@@ -125,6 +125,7 @@ export function TradePanel({ token, curve }: { token: MarketToken; curve?: Launc
       </div>
       {error && <p className="mt-2 flex items-start gap-1.5 text-xs text-red-200" role="alert"><XCircle size={14} className="mt-0.5 shrink-0" />{error}</p>}
       {lastSig && phase === 'done' && <a href={`https://solscan.io/tx/${lastSig}`} target="_blank" rel="noreferrer" className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-lime-300"><CheckCircle2 size={14} /> Swap enviado · ver en Solscan</a>}
+      {authenticated && side === 'buy' && solBalance !== null && (solBalance < 0.02 || insufficient) && <button onClick={openBuySol} className="mt-3 w-full rounded-xl border border-lime-300/40 bg-lime-300/10 py-2.5 text-xs font-bold text-lime-300" data-testid="button-buy-sol-low">Saldo bajo · Comprar SOL con bolívares (P2P)</button>}
       <button onClick={() => void execute()} disabled={busy || buyClosed || (authenticated && (!quote || insufficient))} className={`mt-3 flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-black transition disabled:cursor-not-allowed disabled:opacity-40 ${side === 'buy' ? 'bg-lime-300 text-zinc-950 shadow-[0_0_24px_rgba(190,242,100,.35)]' : 'bg-fuchsia-400 text-zinc-950 shadow-[0_0_24px_rgba(232,121,249,.35)]'}`} data-testid="button-execute-trade">
         {busy ? <><LoaderCircle size={15} className="animate-spin" />{phaseLabel[phase]}</> : !authenticated ? 'Conecta tu wallet para operar' : buyClosed ? 'Curva llena · graduando…' : insufficient ? 'Saldo insuficiente' : side === 'buy' ? `Comprar $${token.symbol}` : `Vender $${token.symbol}`}
       </button>

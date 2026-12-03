@@ -13,7 +13,7 @@ export type Holding = { mint: string; symbol: string; name: string; icon: string
 export type Portfolio = { wallet: string; solPriceUsd: number; sol: { amount: number; usd: number }; holdings: Holding[]; totals: { valueUsd: number; tokensUsd: number; pnlSol: number; pnlUsd: number; investedSol: number; pnlPct: number | null } };
 export type LeaderRow = { rank: number; userId: string; handle: string; avatarUrl?: string | null; isFounder?: boolean; calls: number; avgReturnPct: number; winRate: number; best: { pct: number; symbol: string | null; mint: string } | null };
 export type PriceAlert = { id: number; mint: string; symbol: string | null; direction: 'above' | 'below'; targetUsd: number; active: boolean; triggeredAt: string | null; createdAt: string };
-export type Notification = { id: number; kind: 'alert' | 'follow_call' | 'follower' | 'referral' | 'system' | 'launch'; title: string; body: string | null; mint: string | null; read: boolean; createdAt: string };
+export type Notification = { id: number; kind: 'alert' | 'follow_call' | 'follower' | 'referral' | 'system' | 'launch' | 'follow_trade'; title: string; body: string | null; mint: string | null; read: boolean; createdAt: string };
 export type Referrals = { code: string; referredCount: number; shareBps: number; feesGeneratedSol: number; earnedSol: number; paidSol: number; pendingSol: number; hasReferrer: boolean };
 
 const post = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body) });

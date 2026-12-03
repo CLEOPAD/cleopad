@@ -70,6 +70,7 @@ export function Leaderboard() {
 /** Campana de notificaciones (alertas, calls de gente que sigues, referidos). */
 export function NotificationsBell() {
   const { authenticated, user } = usePrivy();
+  const { openToken } = useApp();
   const q = useNotifications(authenticated, user?.id ?? null);
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -86,7 +87,7 @@ export function NotificationsBell() {
     setOpen(true);
     if (unread > 0) { await markNotificationsRead().catch(() => undefined); setTimeout(() => void queryClient.invalidateQueries({ queryKey: ['notifications'] }), 1500); }
   };
-  const icon = { alert: <BellRing size={14} className="text-cyan-300" />, follow_call: <Megaphone size={14} className="text-lime-300" />, follower: <Users size={14} className="text-fuchsia-300" />, referral: <Gift size={14} className="text-amber-300" />, system: <Bell size={14} className="text-zinc-400" />, launch: <Rocket size={14} className="text-lime-300" /> };
+  const icon = { alert: <BellRing size={14} className="text-cyan-300" />, follow_call: <Megaphone size={14} className="text-lime-300" />, follow_trade: <Users size={14} className="text-lime-300" />, follower: <Users size={14} className="text-fuchsia-300" />, referral: <Gift size={14} className="text-amber-300" />, system: <Bell size={14} className="text-zinc-400" />, launch: <Rocket size={14} className="text-lime-300" /> };
   return (
     <>
       <button onClick={() => void openSheet()} className="relative grid size-9 place-items-center rounded-full text-zinc-300 hover:bg-zinc-800" aria-label="Notificaciones" data-testid="button-notifications">
@@ -98,7 +99,7 @@ export function NotificationsBell() {
             <div className="mb-4 flex items-center justify-between"><h2 className="text-lg font-black text-zinc-100">Notificaciones</h2><button onClick={() => setOpen(false)} className="grid size-8 place-items-center rounded-full text-zinc-500 hover:bg-zinc-800" aria-label="Cerrar"><X size={17} /></button></div>
             {q.isLoading ? <div className="space-y-2">{[1, 2, 3].map((i) => <Skeleton key={i} className="h-14 w-full" />)}</div>
               : !q.data?.items.length ? <p className="py-8 text-center text-sm text-zinc-500">Sin notificaciones. Crea alertas de precio o sigue a traders para recibir avisos.</p>
-              : <ul className="space-y-2">{q.data.items.map((n) => <li key={n.id} className={`flex gap-3 rounded-xl border p-3 ${n.read ? 'border-zinc-800 bg-zinc-900/40' : 'border-fuchsia-400/30 bg-fuchsia-400/5'}`}>{n.mint ? <TokenLogo mint={n.mint} symbol={n.title.match(/\$([A-Za-z0-9]+)/)?.[1] ?? '?'} size={30} /> : <span className="mt-0.5">{icon[n.kind]}</span>}<div className="min-w-0 flex-1"><p className="text-xs font-bold text-zinc-100">{n.title}</p>{n.body && <p className="mt-0.5 line-clamp-2 text-[11px] text-zinc-400">{n.body}</p>}<p className="mt-1 text-[9px] text-zinc-600">{new Date(n.createdAt).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}</p></div></li>)}</ul>}
+              : <ul className="space-y-2">{q.data.items.map((n) => <li key={n.id} className={`flex gap-3 rounded-xl border p-3 ${n.read ? 'border-zinc-800 bg-zinc-900/40' : 'border-fuchsia-400/30 bg-fuchsia-400/5'}`}>{n.mint ? <TokenLogo mint={n.mint} symbol={n.title.match(/\$([A-Za-z0-9]+)/)?.[1] ?? '?'} size={30} /> : <span className="mt-0.5">{icon[n.kind]}</span>}<div className="min-w-0 flex-1"><p className="text-xs font-bold text-zinc-100">{n.title}</p>{n.body && <p className="mt-0.5 line-clamp-2 text-[11px] text-zinc-400">{n.body}</p>}{n.kind === 'follow_trade' && n.mint && <button onClick={() => { setOpen(false); openToken({ address: n.mint!, symbol: n.title.match(/\$([A-Za-z0-9…]+)/)?.[1] ?? '?', name: '', priceUsd: 0, change24h: 0, volume24h: 0, liquidityUsd: 0, pairAddress: '', imageUrl: null } as never); }} className="mt-1.5 rounded-lg bg-lime-300 px-3 py-1.5 text-[10px] font-black text-zinc-950" data-testid={`button-copy-buy-${n.id}`}>Comprar igual</button>}<p className="mt-1 text-[9px] text-zinc-600">{new Date(n.createdAt).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}</p></div></li>)}</ul>}
           </div>
         </div>,
         document.body,

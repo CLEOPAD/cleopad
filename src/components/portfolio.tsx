@@ -14,7 +14,7 @@ const toMarket = (h: Holding): MarketToken => ({ address: h.mint, pairAddress: '
 
 export function PortfolioPage() {
   const { authenticated, login, user } = usePrivy();
-  const { wallet, openToken } = useApp();
+  const { wallet, openToken, openBuySol } = useApp();
   const q = usePortfolio(authenticated ? wallet : null, user?.id ?? null);
   const [card, setCard] = useState<{ title: string; pnlSol: number; pnlPct: number | null; pnlUsd: number } | null>(null);
 
@@ -23,6 +23,7 @@ export function PortfolioPage() {
   return (
     <section className="space-y-5 pt-2" data-testid="portfolio-page">
       <Hero />
+      <button onClick={openBuySol} className="flex w-full items-center justify-center gap-2 rounded-2xl border border-lime-300/40 bg-lime-300/10 py-3 text-sm font-bold text-lime-300" data-testid="button-buy-sol"><Wallet size={15} /> Comprar SOL</button>
       {!wallet ? <p className="rounded-2xl border border-zinc-800 p-4 text-sm text-zinc-500">Tu sesión no tiene wallet Solana de Privy todavía.</p> : q.isLoading || !p ? <PortfolioSkeleton /> : <>
         <Summary p={p} onShare={() => setCard({ title: 'Mi cartera', pnlSol: p.totals.pnlSol, pnlPct: p.totals.pnlPct, pnlUsd: p.totals.pnlUsd })} />
         <div className="space-y-2.5">

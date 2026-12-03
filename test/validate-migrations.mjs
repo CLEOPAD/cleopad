@@ -97,6 +97,9 @@ await ok('dbc setting upsert', `insert into dbc_settings(key,value) values ('con
 await ok('dbc claim', `insert into dbc_claims(signature,kind,pools,lamports) values ('${'z'.repeat(88)}','trading',array['${p1}'],12345)`);
 await fails('dbc claim kind inválido', `insert into dbc_claims(signature,kind) values ('${'y'.repeat(88)}','robo')`);
 await fails('dbc claim firma duplicada', `insert into dbc_claims(signature,kind) values ('${'z'.repeat(88)}','auto')`);
+await ok('chat msg', `insert into token_chat(mint,user_id,message) values ('${'M'.repeat(44)}','u','hola')`);
+await fails('chat msg largo', `insert into token_chat(mint,user_id,message) values ('${'M'.repeat(44)}','u','${'x'.repeat(281)}')`);
+await ok('notif follow_trade', `insert into notifications(user_id,kind,title) values ('u','follow_trade','x')`);
 // --- 008 ---
 await ok('dbc claim kind sweep', `insert into dbc_claims(signature,kind) values ('${'s'.repeat(88)}','sweep')`);
 await ok('dbc claim kind config', `insert into dbc_claims(signature,kind) values ('${'c'.repeat(88)}','config')`);
@@ -104,9 +107,9 @@ await ok('dbc launch imagen oculta', `update dbc_launches set image_hidden = tru
 await ok('dbc launch image_hidden por defecto false', `select 1/(case when image_hidden then 0 else 1 end) from dbc_launches where mint = '${'X'.repeat(44)}'`);
 await ok('dbc setting config_lock', `insert into dbc_settings(key,value) values ('config_lock','2026-01-01T00:00:00Z|${c1}') on conflict (key) do nothing`);
 { const b = await db.query(`select public, file_size_limit from storage.buckets where id = 'launch-assets'`); const okv = b.rows[0]?.public === true && Number(b.rows[0]?.file_size_limit) === 1048576; console.log(okv ? 'PASS' : 'FAIL', 'bucket público launch-assets (1 MB)'); if (!okv) process.exitCode = 1; }
-const rls = await db.query(`select relname, relrowsecurity from pg_class where relname in ('token_logos','staff_roles','push_subscriptions','verified_tokens','fee_payments','verification_requests','trades','follows','price_alerts','notifications','referral_codes','referrals','referral_payouts','cron_runs','dbc_settings','dbc_launches','dbc_claims') order by 1`);
+const rls = await db.query(`select relname, relrowsecurity from pg_class where relname in ('token_logos','staff_roles','push_subscriptions','verified_tokens','fee_payments','verification_requests','trades','follows','price_alerts','notifications','referral_codes','referrals','referral_payouts','cron_runs','dbc_settings','dbc_launches','dbc_claims','token_chat') order by 1`);
 console.log(rls.rows.map((r) => `${r.relname}: rls=${r.relrowsecurity}`).join(' | '));
 if (rls.rows.some((r) => !r.relrowsecurity)) process.exitCode = 1;
-const pol = await db.query(`select count(*)::int n from pg_policies where tablename in ('token_logos','staff_roles','push_subscriptions','verified_tokens','fee_payments','verification_requests','trades','follows','price_alerts','notifications','referral_codes','referrals','referral_payouts','cron_runs','dbc_settings','dbc_launches','dbc_claims')`);
+const pol = await db.query(`select count(*)::int n from pg_policies where tablename in ('token_logos','staff_roles','push_subscriptions','verified_tokens','fee_payments','verification_requests','trades','follows','price_alerts','notifications','referral_codes','referrals','referral_payouts','cron_runs','dbc_settings','dbc_launches','dbc_claims','token_chat')`);
 console.log('policies on new tables:', pol.rows[0].n); if (pol.rows[0].n) process.exitCode = 1;
 console.log(process.exitCode ? 'MIGRATION VALIDATION FAILED' : 'MIGRATION VALIDATION OK');

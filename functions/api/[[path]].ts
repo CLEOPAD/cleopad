@@ -13,6 +13,7 @@ import { BASE58, RESERVED_MSG, isReservedName, json, limitRecent, readJson, sha,
 import { founderIdsOf, profilesOf, publicAuthor, publicHandle } from '../_lib/public-profile';
 import { enrichCall, followingOf, routeV2 } from '../_lib/routes-v2';
 import { routeV3 } from '../_lib/routes-v3';
+import { routeV4 } from '../_lib/routes-v4';
 import { MAJOR_MINTS } from '../_lib/majors';
 import { routeDbc } from '../_lib/routes-dbc';
 import { hotWalletBalance, owedByReferrer, payoutAddress, payoutConfig } from '../_lib/payouts';
@@ -620,6 +621,8 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
 
   const dbc = await routeDbc(request, env, segments);
   if (dbc) return dbc;
+  const v4 = await routeV4(request, env, segments);
+  if (v4) return v4;
   const v3 = await routeV3(request, env, segments);
   if (v3) return v3;
   const v2 = await routeV2(request, env, segments);
