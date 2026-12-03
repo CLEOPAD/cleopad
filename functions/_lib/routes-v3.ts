@@ -1,3 +1,4 @@
+import { UA_HEADERS } from './market';
 // Rutas v3: Web Push (configuración y suscripciones) y gráfico de velas de un token (GeckoTerminal, gratis y sin clave).
 import { HttpError, type Env } from './env';
 import { verifyPrivyUser } from './privy';
@@ -22,7 +23,7 @@ async function candles(env: Env, pair: string, tf: string): Promise<Candle[]> {
   const f = FRAMES[tf];
   return cached(`chart:${pair}:${tf}`, 30, async () => {
     const url = `${(env.GECKOTERMINAL_API_URL ?? GECKO).replace(/\/$/, '')}/networks/solana/pools/${pair}/ohlcv/${f.unit}?aggregate=${f.aggregate}&limit=${f.limit}&currency=usd`;
-    const res = await fetch(url, { headers: { accept: 'application/json;version=20230302' }, signal: AbortSignal.timeout(9_000) });
+    const res = await fetch(url, { headers: { accept: 'application/json;version=20230302', ...UA_HEADERS }, signal: AbortSignal.timeout(9_000) });
     if (res.status === 404) return [];
     if (!res.ok) throw new HttpError(502, 'El servicio de gráficos no respondió. Inténtalo de nuevo.');
     const body = (await res.json()) as { data?: { attributes?: { ohlcv_list?: number[][] } } };

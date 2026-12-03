@@ -1,3 +1,4 @@
+import { UA_HEADERS } from './market';
 // Rutas v2: trading (Jupiter), cartera/PnL, seguridad de tokens, seguir traders, ranking de callers,
 // alertas + notificaciones y referidos. Devuelve null si la ruta no es suya.
 import { HttpError, type Env } from './env';
@@ -24,7 +25,7 @@ type DexPair = { pairAddress?: string; dexId?: string; url?: string; liquidity?:
 
 async function dexPairs(env: Env, mint: string): Promise<DexPair[]> {
   return cached(`dex:pairs:${mint}`, 30, async () => {
-    const r = await fetch(`${env.DEXSCREENER_API_URL ?? DEX}/tokens/v1/solana/${mint}`, { signal: AbortSignal.timeout(10_000) });
+    const r = await fetch(`${env.DEXSCREENER_API_URL ?? DEX}/tokens/v1/solana/${mint}`, { signal: AbortSignal.timeout(10_000), headers: UA_HEADERS });
     if (!r.ok) return [];
     const rows = (await r.json()) as DexPair[];
     return Array.isArray(rows) ? rows.filter((p) => p.baseToken?.address === mint) : [];

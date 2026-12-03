@@ -3,6 +3,8 @@ name = "cleopad-cron"
 main = "index.ts"
 compatibility_date = "2025-10-01"
 compatibility_flags = ["nodejs_compat"]
+# Solo cron: no necesita URL pública (workers.dev).
+workers_dev = false
 
 [triggers]
 # Cada 5 min: alertas + Web Push. Cada 15 min: además pagos de referidos y mantenimiento.
@@ -13,6 +15,10 @@ crons = ["*/5 * * * *", "*/15 * * * *"]
 TREASURY_WALLET = "BCxX3UFEFhyjSgsWAsw5uBmsKEmPQWFxvxs9bpJqmc6p"
 PAYOUT_WALLET_ADDRESS = "2rqtkwvyPJb1tdeVqdyBBiywQd5xUbd533XfjCnk9Mc7"
 PRIVY_APP_ID = "cmx6xq67b00bv0ijs1oct4w30"
+SUPABASE_URL = "https://eaefdquezqcxpnhmxupp.supabase.co"
+SITE_URL = "https://cleopad.pages.dev"
+SWAP_FEE_BPS = "50"
+REFERRAL_SHARE_BPS = "2500"
 ADMIN_EMAILS = "sofiamari420@gmail.com"
 # Web Push (VAPID): la pública NO es secreta; la privada va como secreto VAPID_PRIVATE_KEY.
 VAPID_PUBLIC_KEY = "BEO5MOZKJnxnxo6WKX4LrDb9h4JMxdDA49Yv_ZhDyojjjsMOIirDSip2z1lg5fNpMkbFzLi0f9N1Ja1Hgx6EdFk"

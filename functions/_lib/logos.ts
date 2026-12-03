@@ -1,3 +1,4 @@
+import { UA_HEADERS } from './market';
 // Logos de tokens desde fuentes gratuitas y sin clave, con caché persistente (tabla token_logos) + Cache API + memoria.
 // Orden: DexScreener (info.imageUrl) → Jupiter (icon) → GeckoTerminal (image_url) → lista de tokens de Solana (GitHub).
 import type { Env } from './env';
@@ -28,7 +29,7 @@ export function safeLogoUrl(raw: unknown): string | null {
 
 async function getJson<T>(url: string): Promise<T | null> {
   try {
-    const r = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(7_000) });
+    const r = await fetch(url, { headers: { accept: 'application/json', ...UA_HEADERS }, signal: AbortSignal.timeout(7_000) });
     return r.ok ? ((await r.json()) as T) : null;
   } catch { return null; }
 }
