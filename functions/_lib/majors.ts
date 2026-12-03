@@ -1,6 +1,5 @@
 // Activos principales de Solana (BTC, ETH, stables, LSTs…) verificados de origen.
 // Precios y logos: API pública de CoinGecko (api.coingecko.com). Sin clave por defecto.
-import { cached } from './cache';
 import type { Env } from './env';
 import { UA_HEADERS } from './market';
 
@@ -50,17 +49,32 @@ export function coinGeckoHeaders(env: Env): Record<string, string> {
   return headers;
 }
 
+const CG_BROWSER = { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', accept: 'application/json' };
+
 export async function cgJson<T>(env: Env, path: string, ttl = 60): Promise<T | null> {
   const url = `${coinGeckoBase(env)}${path.startsWith('/') ? path : `/${path}`}`;
-  return cached(`cg:${url}`, ttl, async () => {
-    try {
-      const res = await fetch(url, { headers: coinGeckoHeaders(env), signal: AbortSignal.timeout(9_000) });
-      if (!res.ok) return null;
-      return (await res.json()) as T;
-    } catch {
+  const key = `cg:${url}`;
+  // Solo se cachean respuestas válidas: un 429 no debe “congelar” el gráfico durante el TTL.
+  const mem = (globalThis as { __cgMem?: Map<string, { exp: number; value: unknown }> }).__cgMem ?? ((globalThis as { __cgMem?: Map<string, { exp: number; value: unknown }> }).__cgMem = new Map());
+  const hit = mem.get(key);
+  if (hit && hit.exp > Date.now()) return hit.value as T;
+  try {
+    let res = await fetch(url, { headers: { ...coinGeckoHeaders(env), ...CG_BROWSER }, signal: AbortSignal.timeout(12_000) });
+    if (!res.ok) {
+      // Reintento con la cabecera “bot” por si el UA de navegador se rechaza.
+      res = await fetch(url, { headers: coinGeckoHeaders(env), signal: AbortSignal.timeout(12_000) });
+    }
+    if (!res.ok) {
+      console.error('coingecko', res.status, path.split('?')[0]);
       return null;
     }
-  });
+    const value = (await res.json()) as T;
+    mem.set(key, { exp: Date.now() + ttl * 1000, value });
+    return value;
+  } catch (error) {
+    console.error('coingecko', error instanceof Error ? error.message : error, path.split('?')[0]);
+    return null;
+  }
 }
 
 /** Precio USD de los majors vía /simple/price (ids de CoinGecko). */

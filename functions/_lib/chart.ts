@@ -1,6 +1,5 @@
 // Velas 5m/1h/1d: GeckoTerminal (API on-chain de CoinGecko) con respaldo en api.coingecko.com
 // (OHLC / market_chart) y, si no hay datos externos, trades propios de un lanzamiento CLEOPAD.
-import { cached } from './cache';
 import type { Env } from './env';
 import { UA_HEADERS } from './market';
 import { Supabase } from './supabase';
@@ -47,6 +46,7 @@ async function geckoOhlcv(env: Env, pool: string, tf: string): Promise<Candle[]>
   // Algunas IPs de datacenter reciben 403/429: un UA de navegador a veces basta.
   const retry = await getJson(url, BROWSER_UA);
   if (retry.status === 200) return parseOhlcv(retry.body);
+  if (first.status || retry.status) console.error('geckoterminal ohlcv', first.status, retry.status, pool.slice(0, 8));
   return [];
 }
 
@@ -149,27 +149,30 @@ async function tradesChart(env: Env, mint: string, tf: string): Promise<Candle[]
 export async function getCandles(env: Env, mint: string, pair: string | null, tf: string): Promise<Candle[]> {
   const f = FRAMES[tf];
   if (!f) return [];
-  return cached(`chart:${mint}:${pair ?? ''}:${tf}`, 30, async () => {
-    const tried = new Set<string>();
-    const tryPool = async (pool: string | null | undefined) => {
-      if (!pool || !B58.test(pool) || tried.has(pool)) return [] as Candle[];
-      tried.add(pool);
-      return geckoOhlcv(env, pool, tf);
-    };
-    let candles = await tryPool(pair);
-    if (candles.length < 2) {
-      const resolved = await resolvePool(env, mint);
-      const more = await tryPool(resolved);
-      if (more.length >= 2) candles = more;
-    }
-    if (candles.length < 2) {
-      const cg = await coingeckoChart(env, mint, tf);
-      if (cg.length >= 2) candles = cg;
-    }
-    if (candles.length < 2) {
-      const own = await tradesChart(env, mint, tf);
-      if (own.length >= 2) candles = own;
-    }
-    return candles;
-  });
+  const key = `chart:${mint}:${pair ?? ''}:${tf}`;
+  const mem = (globalThis as { __chartMem?: Map<string, { exp: number; value: Candle[] }> }).__chartMem ?? ((globalThis as { __chartMem?: Map<string, { exp: number; value: Candle[] }> }).__chartMem = new Map());
+  const hit = mem.get(key);
+  if (hit && hit.exp > Date.now()) return hit.value;
+  const tried = new Set<string>();
+  const tryPool = async (pool: string | null | undefined) => {
+    if (!pool || !B58.test(pool) || tried.has(pool)) return [] as Candle[];
+    tried.add(pool);
+    return geckoOhlcv(env, pool, tf);
+  };
+  let candles = await tryPool(pair);
+  if (candles.length < 2) {
+    const resolved = await resolvePool(env, mint);
+    const more = await tryPool(resolved);
+    if (more.length >= 2) candles = more;
+  }
+  if (candles.length < 2) {
+    const cg = await coingeckoChart(env, mint, tf);
+    if (cg.length >= 2) candles = cg;
+  }
+  if (candles.length < 2) {
+    const own = await tradesChart(env, mint, tf);
+    if (own.length >= 2) candles = own;
+  }
+  if (candles.length >= 2) mem.set(key, { exp: Date.now() + 30_000, value: candles });
+  return candles;
 }
