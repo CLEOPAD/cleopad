@@ -11,6 +11,7 @@ import { FounderBadge } from '@/components/verified';
 import { FollowButton } from '@/components/social';
 import { Skeleton } from '@/components/trade-panel';
 import { TokenLogo } from '@/components/coin';
+import { FIATS, p2pLinks, useP2pFiat, type Fiat } from '@/lib/p2p';
 
 const pnlCls = (v: number) => (v >= 0 ? 'text-lime-300' : 'text-red-300');
 const signed = (v: number) => `${v >= 0 ? '+' : ''}${fmtSol(v)}`;
@@ -86,19 +87,23 @@ export function TraderSheet({ userId, onClose }: { userId: string | null; onClos
   );
 }
 
-/** Hoja «Comprar SOL»: enlaces a P2P de terceros + copiar tu dirección. CLEOPAD no maneja el dinero. */
+/** Hoja «Comprar SOL»: enlaces a P2P de terceros en la moneda del país + copiar tu dirección. CLEOPAD no maneja el dinero. */
 export function BuySolSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { wallet, notify } = useApp();
+  const { fiat, choose } = useP2pFiat();
   if (!open) return null;
-  const links = [
-    { name: 'Binance P2P', sub: 'Bolívares (VES) → SOL', href: 'https://p2p.binance.com/es/trade/all-payments/SOL?fiat=VES' },
-    { name: 'OKX P2P', sub: 'Bolívares (VES) → SOL', href: 'https://www.okx.com/es-la/p2p-markets/ves/buy-sol' },
-  ];
+  const links = p2pLinks(fiat);
+  const current = FIATS.find((f) => f.code === fiat)?.label ?? fiat;
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/70 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Comprar SOL" onClick={onClose} data-testid="sheet-buy-sol">
       <div className="w-full max-w-[480px] animate-fade-up rounded-t-3xl border border-b-0 border-zinc-700 bg-zinc-950 p-5 pb-8" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between"><h2 className="text-lg font-black text-zinc-100">Comprar SOL</h2><button onClick={onClose} className="grid size-8 place-items-center rounded-full text-zinc-500 hover:bg-zinc-800" aria-label="Cerrar"><X size={17} /></button></div>
         <p className="mt-1 text-xs text-zinc-400">Compra SOL con Pago Móvil o transferencia a otra persona en un P2P, y envíalo a tu wallet de CLEOPAD.</p>
+        <div className="mt-3 flex items-center justify-between gap-3">
+          <p className="text-[11px] text-zinc-400">Moneda: <span className="font-bold text-zinc-200">{current}</span></p>
+          <label className="sr-only" htmlFor="p2p-fiat">Cambiar moneda</label>
+          <select id="p2p-fiat" value={fiat} onChange={(e) => choose(e.target.value as Fiat)} className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-bold text-zinc-200" data-testid="select-p2p-fiat">{FIATS.map((f) => <option key={f.code} value={f.code}>{f.label}</option>)}</select>
+        </div>
         <div className="mt-4 space-y-2">{links.map((l) => (
           <a key={l.name} href={l.href} target="_blank" rel="noreferrer noopener" className="flex items-center justify-between rounded-2xl border border-zinc-700 bg-zinc-900 p-4 hover:border-lime-300"><span><span className="block text-sm font-bold text-zinc-100">{l.name}</span><span className="text-[11px] text-zinc-500">{l.sub}</span></span><ExternalLink size={16} className="text-lime-300" /></a>))}</div>
         <p className="mt-4 text-[10px] font-bold uppercase tracking-wider text-zinc-500">Tu dirección de Solana</p>
@@ -115,5 +120,5 @@ export function BuySolSheet({ open, onClose }: { open: boolean; onClose: () => v
 /** Botón «Comprar SOL» reutilizable (Perfil). */
 export function BuySolButton() {
   const { openBuySol } = useApp();
-  return <button onClick={openBuySol} className="flex w-full items-center justify-center gap-2 rounded-2xl border border-lime-300/40 bg-lime-300/10 py-3 text-sm font-bold text-lime-300" data-testid="button-buy-sol-profile">Comprar SOL con bolívares (P2P)</button>;
+  return <button onClick={openBuySol} className="flex w-full items-center justify-center gap-2 rounded-2xl border border-lime-300/40 bg-lime-300/10 py-3 text-sm font-bold text-lime-300" data-testid="button-buy-sol-profile">Comprar SOL (P2P)</button>;
 }

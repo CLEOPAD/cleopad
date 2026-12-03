@@ -79,6 +79,12 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
     return json({ status: 'ok', supabaseConfigured: Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) });
   }
 
+  // País del visitante (Cloudflare). private: no cachear en el CDN, es por IP.
+  if (a === 'geo' && method === 'GET') {
+    const country = typeof request.cf?.country === 'string' ? request.cf.country : null;
+    return json({ country }, 200, { 'cache-control': 'private, max-age=300' });
+  }
+
   // ---- Mercado y saldo (públicos, sin base de datos) ----
   if (a === 'market' && (b === 'explore' || b === 'live') && method === 'GET') {
     return json(await getMarket(b), 200, { 'cache-control': 'public, max-age=15' });
