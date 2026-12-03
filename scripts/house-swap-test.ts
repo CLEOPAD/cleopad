@@ -54,6 +54,7 @@ async function main() {
     await run('buy', process.env.BUY_LAMPORTS ?? '2000000', send);
     if (!send) return;
     await sleep(3000);
+    if (process.env.BUY_ONLY === '1') { console.log('BUY_ONLY tokens', await tokenBal(wallet)); console.log('end', (await bal(wallet))/1e9); return; }
   }
   const tokens = await tokenBal(wallet);
   console.log('tokens', tokens);

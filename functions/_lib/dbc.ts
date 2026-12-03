@@ -321,7 +321,14 @@ export async function dbcQuote(env: Env, db: Supabase | null, p: { mint: string;
   const amountIn = new BN(p.amount);
   const swapBaseForQuote = p.side === 'sell';
   const currentPoint = config.activationType === ActivationType.Slot ? new BN(await connectionFor(env).getSlot('confirmed')) : new BN(Math.floor(Date.now() / 1000));
-  const quote = client.pool.swapQuote2({ virtualPool, config, swapBaseForQuote, swapMode: p.side === 'buy' ? SwapMode.PartialFill : SwapMode.ExactIn, amountIn, slippageBps: p.slippageBps, hasReferral: false, eligibleForFirstSwapWithMinFee: false, currentPoint });
+  let quote: ReturnType<typeof client.pool.swapQuote2>;
+  try {
+    quote = client.pool.swapQuote2({ virtualPool, config, swapBaseForQuote, swapMode: p.side === 'buy' ? SwapMode.PartialFill : SwapMode.ExactIn, amountIn, slippageBps: p.slippageBps, hasReferral: false, eligibleForFirstSwapWithMinFee: false, currentPoint });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (/insufficient/i.test(msg)) throw new HttpError(400, p.side === 'sell' ? 'No hay suficiente liquidez en la curva para esta venta.' : 'No hay suficiente liquidez en la curva para esta compra.');
+    throw e;
+  }
   const out = bn(quote.excludedTransferFeeAmountOut);
   const used = bn(quote.includedTransferFeeAmountIn ?? amountIn);
   const spot = Number(getPriceFromSqrtPrice(ps.sqrtPrice, config.tokenDecimal, 9).toString());
