@@ -34,16 +34,24 @@ npm run pages:dev                # http://127.0.0.1:8788  (frontend + /api)
 
 ## Puesta en línea (resumen)
 
-1. **Supabase**: SQL Editor → pegar y ejecutar, en orden, `supabase/migrations/001_cleopad.sql` y `002_admin_fees.sql` (ambas idempotentes).
+1. **Supabase**: SQL Editor → pegar y ejecutar, en orden, `001_cleopad.sql`, `002_admin_fees.sql` y `003_trading_social.sql` (todas idempotentes).
 2. **Cloudflare Pages**: conectar el repo (build `npm run build`, salida `dist`) o `npm run pages:deploy`.
    Variables: `SUPABASE_URL`; secreto `SUPABASE_SERVICE_ROLE_KEY`. Opcional: `SOLANA_RPC_URL` (Helius gratis).
 3. **Privy dashboard**: añadir el dominio `https://<proyecto>.pages.dev` (y el propio si lo hay) en *Allowed origins*.
 
-## Lanzar = borrador
+## Lanzar = borrador (y qué haría falta para una curva de bonding real)
 
-"Lanzar" guarda un borrador en `launch_drafts`; **no crea tokens ni gasta dinero**. Un lanzamiento real necesitaría:
-integración (pump.fun o Metaplex/SPL), wallet con SOL para fees (~0.02+ SOL), firma de la transacción por el usuario,
-metadata/imagen en IPFS u Arweave, y revisión legal/de riesgos (tokens y custodia).
+"Lanzar" guarda un borrador en `launch_drafts`; **no crea tokens**. El envío a revisión cobra la comisión y el admin lo revisa.
+No hay API oficial, gratuita y sin clave de pump.fun para crear tokens (PumpPortal es de terceros), así que no se finge.
+Un lanzamiento real con curva de bonding necesitaría:
+
+1. **Programa on-chain**: o integrar el programa de pump.fun (IDL público de `6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P`, instrucción
+   `create` + `buy`), o desplegar uno propio (Anchor) con curva de producto constante virtual, *vault* de SOL, migración automática
+   a un pool (Raydium/PumpSwap/Meteora) al llegar al umbral, y **auditoría de seguridad** (5–30 k USD) antes de mover dinero real.
+2. **Metadata**: subir imagen + JSON (Metaplex Token Metadata) a IPFS/Arweave (Pinata, NFT.Storage o Irys; algunos piden clave/pago).
+3. **Firmas**: el usuario firma con su wallet de Privy la creación (~0.02 SOL de renta + fee) — igual que ya se firman los swaps.
+4. **Comisiones del creador**: con programa propio, el 1 % de cada compra/venta a la tesorería y una parte al creador (como pump.fun 0.30 %).
+5. **Legal**: términos de uso, avisos de riesgo y revisar la regulación de tu país (emisión de activos, KYC si aplica).
 
 ## Admin único y verificados
 
@@ -80,16 +88,42 @@ Solo entonces crea la solicitud / marca el borrador / aplica el boost. `GET /api
 
 El borrador de Lanzar sigue sin crear ningún token: "enviar a revisión" solo cobra y marca el borrador.
 
+## Trading, cartera y social (v2)
+
+| Variable | Por defecto | Para qué |
+|---|---|---|
+| `SWAP_FEE_BPS` | `50` (0,5 %, máx. 300) | comisión de CLEOPAD en cada compra/venta (`0` = sin comisión) |
+| `REFERRAL_SHARE_BPS` | `2500` (25 %) | parte de la comisión de trading que se acredita al referidor |
+| `JUPITER_API_KEY` | – | opcional: usa `api.jup.ag` con clave (más límite); sin ella, `lite-api.jup.ag` gratis |
+| `JUPITER_API_URL` | – | solo pruebas (mock) |
+
+* **Comprar / vender cualquier token** (detalle del token): Jupiter elige la mejor ruta. El servidor arma la transacción
+  (`POST /api/swap/build`) con el swap + **la comisión en la misma transacción** + memo `cleopad:swap:<hash del usuario>`; la firma la wallet de Privy.
+  Comisión: si la tesorería tiene **cuenta de wSOL**, se usa `platformFeeBps` nativo de Jupiter; si no, una transferencia de SOL a la tesorería
+  (por defecto ahora). Botones rápidos 0.1 / 0.5 / 1 SOL, vender 25 / 50 / 100 %, slippage configurable (se guarda en el navegador).
+  Probado contra mainnet (simulación): compra y venta de BONK con la comisión y el memo, sin errores.
+* **Cartera + PnL** (pestaña *Cartera*): saldos (Jupiter Ultra, con respaldo RPC), costo promedio y PnL realizado/no realizado de los swaps
+  hechos en CLEOPAD (tabla `trades`, cada swap verificado on-chain con `getTransaction`). **Tarjeta PnL** en imagen para compartir/descargar.
+* **Seguridad anti-rug** (0–100): autoridad de mint/freeze (on-chain), extensiones peligrosas Token-2022, concentración top-10,
+  saldo del creador, liquidez, antigüedad del pool, holders y actividad orgánica (Jupiter). Mint/freeze activos ⇒ máximo 35.
+* **Seguir traders** + feed *Siguiendo* + **Ranking de callers** (24h / 7d / 30d): rendimiento medio desde el precio al publicar cada call.
+* **Alertas de precio** + **notificaciones** (campana): se evalúan al abrir la app (no hay cron; ver abajo). Avisos de calls de quien sigues y de referidos.
+* **Referidos**: código propio, enlace `?ref=CÓDIGO`, el 25 % de las comisiones de trading de los referidos. **El pago es manual**:
+  el admin ve en *Pagos* cuánto se debe a cada referidor.
+
+Opcional, no incluido: avisos push en segundo plano (necesita un Worker con *Cron Trigger* aparte), copy-trading automático
+(requiere custodiar claves o permisos de sesión — riesgo alto), y streams en vivo (coste de vídeo).
+
 ## Pruebas
 
 ```bash
 npm run typecheck && npm run build
-npm run test:migrations   # PGlite: aplica 001+002 dos veces y prueba restricciones, RLS sin políticas
+npm run test:migrations   # PGlite: aplica 001+002+003 dos veces y prueba restricciones, RLS sin políticas
 npm run test:e2e          # arranca wrangler con mocks de Supabase/Privy/RPC de Solana (necesita `npm run build`)
 node test/tx-build.mjs    # la transacción de comisión (transferencia + memo) se arma bien
 ```
 
 ## Vista previa para capturas (sin Privy real)
 
-`node preview/screenshots.mjs` compila una variante con `VITE_MOCK=1` (Privy y la wallet simulados, **solo** en `preview/`) y
+`node preview/screenshots.mjs` (y `preview/screenshots-v2.mjs` → `/workspace/cleopad-review/v2/`) compila una variante con `VITE_MOCK=1` (Privy y la wallet simulados, **solo** en `preview/`) y
 captura pantallas de 390×844 con datos de ejemplo. El login real de Privy y el pago real on-chain no se pueden probar sin dominio permitido en Privy ni fondos.

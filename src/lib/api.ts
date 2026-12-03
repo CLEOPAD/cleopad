@@ -27,6 +27,8 @@ export type Call = {
   likeCount: number;
   isLiked: boolean;
   boosted?: boolean;
+  priceAtCall?: number | null;
+  tokenSymbol?: string | null;
 };
 
 export type CreateCallBody = {
@@ -64,7 +66,7 @@ export function setAuthTokenGetter(getter: TokenGetter | null) {
   authTokenGetter = getter;
 }
 
-async function request<T>(path: string, init: RequestInit = {}, auth: 'none' | 'optional' | 'required' = 'none'): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}, auth: 'none' | 'optional' | 'required' = 'none'): Promise<T> {
   const headers = new Headers(init.headers);
   if (auth !== 'none' && authTokenGetter) {
     const token = await authTokenGetter();
@@ -120,10 +122,10 @@ export function useGetSolanaBalance(address: string, options?: QueryOpts<SolanaB
   });
 }
 
-export function useGetCalls(options?: QueryOpts<Call[]>) {
+export function useGetCalls(options?: QueryOpts<Call[]> & { feed?: 'following' }) {
   return useQuery<Call[], Error, Call[], readonly unknown[]>({
     queryKey: getGetCallsQueryKey(),
-    queryFn: () => request<Call[]>('/calls', {}, 'optional'),
+    queryFn: () => request<Call[]>(options?.feed ? `/calls?feed=${options.feed}` : '/calls', {}, options?.feed ? 'required' : 'optional'),
     ...options?.query,
   });
 }
@@ -249,6 +251,8 @@ export type AdminOverview = {
   resolved: VerificationRequest[];
   payments: FeePayment[];
   totals: { count: number; lamports: number; sol: number; byKind: Record<string, { count: number; lamports: number }> };
+  swapFees?: { count: number; lamports: number; sol: number };
+  referralOwed?: { userId: string; sol: number }[];
 };
 
 export const getRoleQueryKey = () => ['me', 'role'] as const;

@@ -124,6 +124,10 @@ export function AdminPanel() {
               {(['verification', 'launch', 'boost'] as const).map((k) => <div key={k} className="rounded-lg bg-zinc-900 p-2"><p className="text-[8px] uppercase tracking-wider text-zinc-500">{KIND_LABEL[k]}</p><p className="mt-1 font-mono text-[11px] text-zinc-200">{sol((data.totals.byKind[k]?.lamports ?? 0) / 1e9)}</p><p className="text-[9px] text-zinc-600">{data.totals.byKind[k]?.count ?? 0} pagos</p></div>)}
             </div>
           </div>
+          <div className="rounded-2xl border border-lime-300/20 bg-zinc-950/70 p-3.5" data-testid="admin-swap-fees">
+            <p className="flex items-center gap-2 text-xs font-bold text-lime-200"><Coins size={14} /> Comisiones de trading: {sol(data.swapFees?.sol ?? 0)} <span className="font-normal text-zinc-500">· {data.swapFees?.count ?? 0} swaps</span></p>
+            {(data.referralOwed?.length ?? 0) > 0 ? <div className="mt-2 space-y-1"><p className="text-[9px] uppercase tracking-wider text-zinc-500">Pendiente a referidores (pago manual)</p>{data.referralOwed!.slice(0, 10).map((r) => <p key={r.userId} className="flex justify-between font-mono text-[10px] text-zinc-300"><span className="truncate">{short(r.userId)}</span><span className="text-amber-200">{sol(r.sol)}</span></p>)}</div> : <p className="mt-1 text-[10px] text-zinc-600">Sin comisiones pendientes a referidores.</p>}
+          </div>
           {data.payments.length === 0 ? <p className="rounded-xl border border-zinc-800 bg-zinc-950/50 p-4 text-center text-xs text-zinc-500">Aún no hay pagos.</p> : data.payments.map((p) => (
             <div key={p.id} className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2.5">
               <div className="min-w-0"><p className="text-xs font-bold text-zinc-200">{KIND_LABEL[p.kind] ?? p.kind} <span className="font-mono text-lime-300">+{sol(p.sol)}</span></p><p className="mt-0.5 truncate font-mono text-[10px] text-zinc-600">{short(p.wallet)} · {when(p.createdAt)}</p></div>

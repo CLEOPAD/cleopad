@@ -15,6 +15,8 @@ TREASURY_WALLET = "BCxX3UFEFhyjSgsWAsw5uBmsKEmPQWFxvxs9bpJqmc6p"
 # FEE_VERIFICATION_SOL = "0.1"   # verificar token o cuenta
 # FEE_LAUNCH_SOL = "0.05"        # enviar un borrador a revisión
 # FEE_BOOST_SOL = "0.02"         # destacar una call (7 días)
+# SWAP_FEE_BPS = "50"            # comisión por swap (0.5 %)
+# REFERRAL_SHARE_BPS = "2500"    # 25 % de esa comisión para el referidor
 #
 # Admin único (ids de Privy y/o wallets): configúralos en Cloudflare → Settings → Variables
 #   ADMIN_PRIVY_IDS = "did:privy:xxxxxxxx"

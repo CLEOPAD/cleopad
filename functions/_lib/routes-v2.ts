@@ -92,25 +92,36 @@ export async function tokenSafety(env: Env, mint: string) {
 }
 
 // ───────── Cartera ─────────
-async function holdingsOf(env: Env, wallet: string): Promise<{ sol: number; tokens: { mint: string; amount: number }[] }> {
+type Holding = { mint: string; amount: number; raw: string; decimals: number | null };
+async function holdingsOf(env: Env, wallet: string): Promise<{ sol: number; tokens: Holding[] }> {
   const base = env.JUPITER_API_KEY ? 'https://api.jup.ag' : (env.JUPITER_API_URL ?? 'https://lite-api.jup.ag');
   try {
     const r = await fetch(`${base.replace(/\/$/, '')}/ultra/v1/holdings/${wallet}`, { signal: AbortSignal.timeout(10_000), headers: env.JUPITER_API_KEY ? { 'x-api-key': env.JUPITER_API_KEY } : {} });
     if (r.ok) {
-      const d = (await r.json()) as { uiAmount?: number; tokens?: Record<string, { uiAmount?: number }[]> };
-      return { sol: d.uiAmount ?? 0, tokens: Object.entries(d.tokens ?? {}).map(([mint, accs]) => ({ mint, amount: accs.reduce((a, x) => a + (x.uiAmount ?? 0), 0) })).filter((t) => t.amount > 0) };
+      const d = (await r.json()) as { uiAmount?: number; tokens?: Record<string, { uiAmount?: number; amount?: string; decimals?: number }[]> };
+      return {
+        sol: d.uiAmount ?? 0,
+        tokens: Object.entries(d.tokens ?? {}).map(([mint, accs]) => ({
+          mint, amount: accs.reduce((a, x) => a + (x.uiAmount ?? 0), 0),
+          raw: accs.reduce((a, x) => a + (/^\d+$/.test(x.amount ?? '') ? BigInt(x.amount as string) : 0n), 0n).toString(),
+          decimals: accs.find((x) => typeof x.decimals === 'number')?.decimals ?? null,
+        })).filter((t) => t.amount > 0),
+      };
     }
   } catch { /* respaldo RPC */ }
   const [bal, ...progs] = await Promise.all([
     rpcWithFallback<{ value: number }>(env, 'getBalance', [wallet, { commitment: 'confirmed' }]),
     ...['TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'].map((programId) =>
-      rpcWithFallback<{ value: { account: { data: { parsed: { info: { mint: string; tokenAmount: { uiAmount: number | null } } } } } }[] }>(
+      rpcWithFallback<{ value: { account: { data: { parsed: { info: { mint: string; tokenAmount: { uiAmount: number | null; amount: string; decimals: number } } } } } }[] }>(
         env, 'getTokenAccountsByOwner', [wallet, { programId }, { encoding: 'jsonParsed', commitment: 'confirmed' }],
       ).catch(() => null)),
   ]);
-  const map = new Map<string, number>();
-  for (const p of progs) for (const a of p?.value ?? []) { const i = a.account.data.parsed.info; map.set(i.mint, (map.get(i.mint) ?? 0) + (i.tokenAmount.uiAmount ?? 0)); }
-  return { sol: (bal?.value ?? 0) / LAMPORTS_PER_SOL, tokens: [...map].map(([mint, amount]) => ({ mint, amount })).filter((t) => t.amount > 0) };
+  const map = new Map<string, Holding>();
+  for (const p of progs) for (const a of p?.value ?? []) {
+    const i = a.account.data.parsed.info; const cur = map.get(i.mint) ?? { mint: i.mint, amount: 0, raw: '0', decimals: i.tokenAmount.decimals };
+    map.set(i.mint, { ...cur, amount: cur.amount + (i.tokenAmount.uiAmount ?? 0), raw: (BigInt(cur.raw) + BigInt(i.tokenAmount.amount || '0')).toString() });
+  }
+  return { sol: (bal?.value ?? 0) / LAMPORTS_PER_SOL, tokens: [...map.values()].filter((t) => t.amount > 0) };
 }
 
 type TradeRow = { mint: string; side: 'buy' | 'sell'; token_amount: number | string; sol_amount: number | string; fee_lamports: number | string; created_at: string };
@@ -301,14 +312,14 @@ export async function routeV2(request: Request, env: Env, segments: string[]): P
     const [infos, prices] = await Promise.all([tokenInfos(env, mints).catch(() => new Map<string, JupToken>()), usdPrices(env, [SOL_MINT, ...mints]).catch(() => new Map<string, number>())]);
     const solUsd = prices.get(SOL_MINT) ?? 0;
     const holdings = mints.map((mint) => {
-      const amount = h.tokens.find((t) => t.mint === mint)?.amount ?? 0;
+      const held = h.tokens.find((t) => t.mint === mint); const amount = held?.amount ?? 0;
       const info = infos.get(mint); const priceUsd = prices.get(mint) ?? info?.usdPrice ?? 0;
       const valueUsd = amount * priceUsd; const valueSol = solUsd ? valueUsd / solUsd : 0;
       const s = basis.get(mint);
       const unrealized = s && s.qty > 0 ? valueSol - s.cost : null;
       const pnlSol = s ? (unrealized ?? 0) + s.realized : null;
       return {
-        mint, symbol: info?.symbol ?? mint.slice(0, 4), name: info?.name ?? 'Token', icon: info?.icon ?? null, amount, priceUsd, valueUsd, valueSol,
+        mint, symbol: info?.symbol ?? mint.slice(0, 4), name: info?.name ?? 'Token', icon: info?.icon ?? null, amount, rawAmount: held?.raw ?? '0', decimals: held?.decimals ?? info?.decimals ?? null, priceUsd, valueUsd, valueSol,
         costSol: s ? s.cost : null, unrealizedSol: unrealized, investedSol: s ? s.bought : null, realizedSol: s ? s.realized : null, pnlSol,
         pnlPct: s && s.bought > 0 && pnlSol !== null ? (pnlSol / s.bought) * 100 : null, traded: Boolean(s),
       };

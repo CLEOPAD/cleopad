@@ -3,16 +3,21 @@ import { ArrowUpRight, BadgeCheck, Copy, LoaderCircle, ShieldCheck, ShieldOff, X
 import { adminSetTokenVerified, getAdminOverviewQueryKey, submitVerificationRequest, type MarketToken } from '@/lib/api';
 import { feeLabel, useApp } from '@/lib/app-context';
 import { VerifiedBadge } from '@/components/verified';
+import { AlertForm, SafetyCard, TradePanel } from '@/components/trade-panel';
+import { useTokenDetail } from '@/lib/api-v2';
 import { useQueryClient } from '@tanstack/react-query';
 
 const usd = (v: number | null | undefined) => (v == null ? '—' : `$${new Intl.NumberFormat('es-ES', { notation: 'compact', maximumFractionDigits: 2 }).format(v)}`);
 
 /** Detalle del token (hoja inferior): insignia de verificado, solicitud de pago y acción del admin. */
-export function TokenSheet({ token, onClose }: { token: MarketToken | null; onClose: () => void }) {
+export function TokenSheet({ token: tokenIn, onClose }: { token: MarketToken | null; onClose: () => void }) {
   const { verifiedTokens, isAdmin, fees, authenticated, requestPay, notify } = useApp();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
-  if (!token) return null;
+  // Desde una call o la cartera llega un token parcial: se completa con el detalle de Jupiter.
+  const detail = useTokenDetail(tokenIn && !tokenIn.priceUsd ? tokenIn.address : null);
+  if (!tokenIn) return null;
+  const token: MarketToken = detail.data && !tokenIn.priceUsd ? { ...tokenIn, ...detail.data, imageUrl: detail.data.imageUrl ?? tokenIn.imageUrl } : tokenIn;
   const verified = verifiedTokens.has(token.address);
 
   const toggle = async () => {
@@ -62,10 +67,13 @@ export function TokenSheet({ token, onClose }: { token: MarketToken | null; onCl
           <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Volumen 24h</p><p className="mt-1 font-mono text-sm text-zinc-100">{usd(token.volume24h)}</p></div>
           <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Liquidez</p><p className="mt-1 font-mono text-sm text-zinc-100">{usd(token.liquidityUsd)}</p></div>
         </div>
+        <TradePanel token={token} />
+        <SafetyCard mint={token.address} />
+        <AlertForm token={token} />
         <p className="mt-3 break-all rounded-xl bg-zinc-900 px-3 py-2 font-mono text-[10px] text-zinc-500">{token.address}</p>
         <div className="mt-4 grid grid-cols-2 gap-2">
           <button onClick={() => void copy()} className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 py-3 text-xs font-bold text-zinc-200"><Copy size={14} /> Copiar</button>
-          <a href={`https://dexscreener.com/solana/${encodeURIComponent(token.pairAddress)}`} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 py-3 text-xs font-bold text-lime-300">DexScreener <ArrowUpRight size={14} /></a>
+          <a href={`https://dexscreener.com/solana/${encodeURIComponent(token.pairAddress || token.address)}`} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 py-3 text-xs font-bold text-lime-300">DexScreener <ArrowUpRight size={14} /></a>
         </div>
         {isAdmin ? (
           <button onClick={() => void toggle()} disabled={busy} className={`mt-3 flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-bold disabled:opacity-50 ${verified ? 'border border-red-300/30 text-red-200' : 'bg-amber-300 text-zinc-950'}`} data-testid="button-admin-toggle-token">

@@ -11,3 +11,8 @@ TREASURY_WALLET=BCxX3UFEFhyjSgsWAsw5uBmsKEmPQWFxvxs9bpJqmc6p
 # FEE_VERIFICATION_SOL=0.1
 # FEE_LAUNCH_SOL=0.05
 # FEE_BOOST_SOL=0.02
+# --- Trading (Jupiter) ---
+# SWAP_FEE_BPS=50              # 0.5 % por swap
+# REFERRAL_SHARE_BPS=2500      # 25 % de esa comisión al referidor
+# JUPITER_API_KEY=             # opcional
+# SOLANA_RPC_URL=https://mainnet.helius-rpc.com/?api-key=TU_CLAVE   # recomendado (gratis)

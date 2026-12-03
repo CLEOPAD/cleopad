@@ -382,11 +382,11 @@ r = await call('/trades', { method: 'POST', token: alice, body: { signature: sel
 r = await call('/trades', { token: alice }); check('historial de trades de alice', r.status === 200 && r.json.length === 2);
 
 console.log('\n--- Cartera y PnL ---');
-JUP.holdings[SWAP_W] = { uiAmount: 9.9, tokens: { [TOK]: [{ uiAmount: 2500 }] } };
+JUP.holdings[SWAP_W] = { uiAmount: 9.9, tokens: { [TOK]: [{ uiAmount: 2000, amount: '2000000000', decimals: 6 }, { uiAmount: 500, amount: '500000000', decimals: 6 }] } };
 JUP.prices[ADDR] = 200; // SOL = $200 → TOK = 0.002/200 = 0.00001 SOL
 r = await call(`/portfolio/${SWAP_W}`, { token: alice });
 const pos = r.json?.holdings?.find((p) => p.mint === TOK);
-check('cartera: posición con valor, costo y PnL', r.status === 200 && pos && pos.amount === 2500 && pos.symbol === 'CCAT' && Math.abs(pos.valueUsd - 5) < 1e-6, JSON.stringify(r.json).slice(0, 600));
+check('cartera: posición con valor, costo y PnL', r.status === 200 && pos && pos.amount === 2500 && pos.rawAmount === '2500000000' && pos.decimals === 6 && pos.symbol === 'CCAT' && Math.abs(pos.valueUsd - 5) < 1e-6, JSON.stringify(r.json).slice(0, 600));
 check('PnL realizado de la venta (0.0796 - 0.05025 SOL)', pos && Math.abs(pos.realizedSol - (0.0796 - 0.05025)) < 1e-6, JSON.stringify(pos));
 check('PnL no realizado (0.025 - 0.05025 SOL)', pos && Math.abs(pos.unrealizedSol - (0.025 - 0.05025)) < 1e-6, JSON.stringify(pos));
 check('saldo SOL y totales', r.json?.sol?.amount === 9.9 && typeof r.json.totals?.valueUsd === 'number', JSON.stringify(r.json?.totals));

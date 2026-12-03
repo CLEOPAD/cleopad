@@ -73,3 +73,18 @@ button { cursor: pointer; }
   .scrollbar-hide { scrollbar-width: none; -ms-overflow-style: none; }
   .scrollbar-hide::-webkit-scrollbar { display: none; }
 }
+
+/* ───────── Neón + skeletons ───────── */
+@keyframes shimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
+.skeleton { background: linear-gradient(90deg, #18181b 25%, #27272a 50%, #18181b 75%); background-size: 200% 100%; animation: shimmer 1.4s ease-in-out infinite; }
+.neon-card {
+  background: radial-gradient(120% 120% at 100% 0%, rgba(217,70,239,.10), transparent 55%), radial-gradient(120% 120% at 0% 100%, rgba(34,211,238,.08), transparent 55%), rgba(18,18,22,.9);
+  border: 1px solid rgba(190,242,100,.18);
+  box-shadow: 0 0 0 1px rgba(255,255,255,.02) inset, 0 10px 40px -20px rgba(190,242,100,.25);
+}
+.neon-text { background: linear-gradient(90deg, #bef264, #67e8f9 55%, #f0abfc); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 18px rgba(190,242,100,.25)); }
+.neon-input { background: rgba(9,9,11,.85); border: 1px solid rgba(103,232,249,.22); box-shadow: 0 0 22px -12px rgba(103,232,249,.6); transition: border-color .2s, box-shadow .2s; }
+.neon-input:focus-within { border-color: rgba(103,232,249,.6); box-shadow: 0 0 26px -8px rgba(103,232,249,.7); }
+.quick-btn { border: 1px solid #27272a; color: #d4d4d8; background: #0b0b0e; transition: all .15s; }
+.quick-btn:hover:not(:disabled), .quick-btn.is-active { border-color: rgba(190,242,100,.6); color: #bef264; box-shadow: 0 0 16px -6px rgba(190,242,100,.8); }
+.glow-lime { box-shadow: 0 0 20px rgba(190,242,100,.35); }
