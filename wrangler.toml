@@ -26,6 +26,8 @@ VAPID_PUBLIC_KEY = "BEO5MOZKJnxnxo6WKX4LrDb9h4JMxdDA49Yv_ZhDyojjjsMOIirDSip2z1lg
 # --- Lanzamientos reales (Meteora DBC): ver README. DBC_CONFIG se rellena DESPUÉS de crear la config desde Admin → Lanzamientos ---
 # DBC_CONFIG = ""                # dirección de la config (si no, se lee de Supabase dbc_settings)
 # FEE_DBC_LAUNCH_SOL = "0.05"    # lo que paga el creador por lanzar (incluye la tarifa on-chain de la curva)
+# HOT_TARGET_SOL = "0.1"          # colchón de la wallet de pagos: mientras esté por debajo, las comisiones la rellenan primero (arranque solo)
+# DBC_BOOTSTRAP_MIN_SOL = "0.015" # saldo mínimo de la wallet de pagos para que el cron cree la config (≈0.006 SOL)
 # DBC_POOL_CREATION_FEE_SOL = "0.01"; DBC_MIGRATION_SOL = "85"; DBC_CREATOR_FEE_PCT = "30"  (solo al crear la config)
 # SITE_URL = "https://cleopad.pages.dev"
 # SWAP_FEE_BPS = "50"            # comisión por swap (0.5 %)

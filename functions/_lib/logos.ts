@@ -4,6 +4,7 @@ import type { Env } from './env';
 import { Supabase } from './supabase';
 import { cached } from './cache';
 import { tokenInfos } from './jupiter';
+import { launchedMintRows } from './dbc';
 
 const DEX = 'https://api.dexscreener.com';
 const GECKO = 'https://api.geckoterminal.com/api/v2';
@@ -53,8 +54,25 @@ async function fromTokenList(env: Env, mint: string): Promise<string | null> {
   } catch { return null; }
 }
 
+/** Monedas lanzadas en CLEOPAD: la imagen que subió el creador (editable) manda sobre cualquier otra fuente; si un moderador la ocultó, no se muestra ninguna. */
+async function launchOverride(env: Env, db: Supabase, mint: string): Promise<LogoResult | null> {
+  try {
+    if (!(await launchedMintRows(db)).some((r) => r.mint === mint)) return null;
+    return await cached(`logo:launch:${mint}`, 20, async () => {
+      const [r] = await db.rest<{ image_url: string | null; image_hidden: boolean | null }[]>(`dbc_launches?select=image_url,image_hidden&mint=eq.${encodeURIComponent(mint)}&status=eq.live&limit=1`);
+      if (!r) return null;
+      if (r.image_hidden) return { url: null, source: 'hidden' };
+      // La URL la generó nuestro propio servidor al subir la imagen al bucket público; cualquier otra cosa pasa por el filtro de URLs seguras.
+      const own = `${(env.SUPABASE_URL ?? '').replace(/\/$/, '')}/storage/v1/object/public/launch-assets/`;
+      const url = r.image_url && env.SUPABASE_URL && r.image_url.startsWith(own) && !/[\s"'<>]/.test(r.image_url) ? r.image_url : safeLogoUrl(r.image_url);
+      return url ? { url, source: 'cleopad' } : null;
+    });
+  } catch { return null; }
+}
+
 export async function resolveLogo(env: Env, mint: string): Promise<LogoResult> {
   const db = env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY ? new Supabase(env) : null;
+  if (db) { const own = await launchOverride(env, db, mint); if (own) return own; }
   return cached(`logo:${mint}`, 600, async () => {
     // 1) Caché persistente
     if (db) {

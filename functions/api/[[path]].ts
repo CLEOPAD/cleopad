@@ -9,7 +9,7 @@ import { feePlan } from '../_lib/split';
 import { staffOf, type Permission } from '../_lib/roles';
 import { referralShareBps } from '../_lib/jupiter';
 
-import { BASE58, json, readJson, sha, str } from '../_lib/http';
+import { BASE58, RESERVED_MSG, isReservedName, json, limitRecent, readJson, sha, str } from '../_lib/http';
 import { enrichCall, followingOf, routeV2 } from '../_lib/routes-v2';
 import { routeV3 } from '../_lib/routes-v3';
 import { routeDbc } from '../_lib/routes-dbc';
@@ -118,6 +118,8 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
       const wallet = str(body.wallet, 'wallet', { max: 64 });
       const handle = str(body.authorHandle, 'autor', { max: 48 }) || `usuario-${userId.slice(-6)}`;
       const db = new Supabase(env);
+      if (isReservedName(handle) && !(await staffOf(env, db, userId, request)).role) throw new HttpError(400, RESERVED_MSG);
+      await limitRecent(db, 'calls', 'author_id', userId, 10 * 60_000, 10, 'Estás publicando muy rápido. Espera unos minutos.');
       const [row] = await db.rest<CallRow[]>('calls', {
         method: 'POST',
         prefer: 'return=representation',
@@ -167,6 +169,8 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
       const body = await readJson(request);
       const tokenAddress = str(body.tokenAddress, 'tokenAddress', { min: 1, max: 64 });
       if (!BASE58.test(tokenAddress)) throw new HttpError(400, 'La dirección del token no tiene un formato Solana válido.');
+      const saved = await db.rest<unknown[]>(`saved_tokens?select=token_address&user_id=eq.${enc(userId)}&limit=501`);
+      if (saved.length >= 500) throw new HttpError(400, 'Máximo 500 monedas guardadas.');
       await db.rest('saved_tokens?on_conflict=user_id,token_address', {
         method: 'POST',
         prefer: 'resolution=ignore-duplicates,return=minimal',
@@ -199,6 +203,7 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
       const symbol = str(body.symbol, 'símbolo', { min: 1, max: 8 }).toUpperCase();
       if (!/^[A-Z0-9]+$/.test(symbol)) throw new HttpError(400, 'El símbolo solo admite letras y números.');
       const description = str(body.description, 'descripción', { max: 500 });
+      await limitRecent(db, 'launch_drafts', 'user_id', userId, 3_600_000, 10, 'Demasiados borradores seguidos. Espera un rato.');
       const logo = typeof body.logo === 'string' && body.logo ? body.logo : null;
       if (logo && (logo.length > 250_000 || !/^https:\/\/|^data:image\/(png|jpeg|webp);base64,/i.test(logo))) {
         throw new HttpError(400, 'El logo debe ser una URL HTTPS o una imagen PNG/JPG/WebP pequeña.');
@@ -228,7 +233,10 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
       const username = str(body.username, 'usuario', { max: 32 });
       const bio = str(body.bio, 'bio', { max: 240 });
       const avatar = str(body.avatar_url, 'avatar', { max: 500 });
-      if (avatar && !/^https:\/\//i.test(avatar) && !/^\/avatars\/(0[1-9]|1\d|2[0-4])\.svg$/.test(avatar)) throw new HttpError(400, 'El avatar debe ser uno de los de CLEOPAD o una URL HTTPS.');
+      // Solo avatares de CLEOPAD o subidos a nuestro almacenamiento: una URL externa permitiría rastrear a quien ve el perfil.
+      const ownStorage = `${(env.SUPABASE_URL ?? '').replace(/\/$/, '')}/storage/v1/object/public/`;
+      if (avatar && !avatar.startsWith(ownStorage) && !/^\/avatars\/(0[1-9]|1\d|2[0-4])\.svg$/.test(avatar)) throw new HttpError(400, 'El avatar debe ser uno de los de CLEOPAD o una imagen subida desde la app.');
+      if (username && isReservedName(username) && !(await staffOf(env, db, userId, request)).role) throw new HttpError(400, RESERVED_MSG);
       const [row] = await db.rest<ProfileRow[]>('usuarios?on_conflict=privy_user_id&select=wallet_address,avatar_url,username,bio', {
         method: 'POST',
         prefer: 'resolution=merge-duplicates,return=representation',

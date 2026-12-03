@@ -23,6 +23,8 @@ VAPID_SUBJECT = "mailto:sofiamari420@gmail.com"
 # PAYOUT_RESERVE_SOL = "0.01"
 # SWAP_FEE_BPS / REFERRAL_SHARE_BPS: deben ser IGUALES que en el proyecto de Pages.
 # Lanzamientos DBC (opcionales): DBC_CONFIG (igual que en Pages; si falta se lee de Supabase), DBC_AUTO_MIGRATE = "1" (respaldo de graduación),
+# HOT_TARGET_SOL / DBC_BOOTSTRAP_MIN_SOL / SWEEP_MIN_SOL (0.1 / 0.015 / 0.01): igual que en Pages; el cron crea la config solo, cobra y barre el excedente a la tesorería.
+# DBC_AUTO_MIGRATE: activo por defecto ("0" lo apaga).
 # DBC_AUTO_CLAIM_MIN_SOL = "0.02" (cobro automático; solo actúa si la feeClaimer de la config es la wallet de pagos).
 
 # Secretos (wrangler secret put <NOMBRE> --config workers/cron/wrangler.toml):

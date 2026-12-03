@@ -90,10 +90,16 @@ export interface Env {
   DBC_MAX_DEV_BUY_SOL?: string;
   /** URL pública de la app (metadatos de los tokens y perfil de socio en Meteora). */
   SITE_URL?: string;
-  /** Cron: si es "1", migra a DAMM v2 una curva completa que el keeper de Meteora no migró en 10 min (paga la wallet de pagos). */
+  /** Cron: activo por defecto; ponlo en "0" para desactivarlo. Migra a DAMM v2 una curva completa que el keeper de Meteora no migró en 10 min (paga la wallet de pagos). */
   DBC_AUTO_MIGRATE?: string;
   /** Cron: mínimo de comisiones DBC a cobrar automáticamente, en SOL (solo si la wallet de pagos es la feeClaimer). Por defecto 0.02. */
   DBC_AUTO_CLAIM_MIN_SOL?: string;
+  /** Colchón operativo de la wallet de pagos en SOL (por defecto 0.1): por debajo, las comisiones la rellenan; por encima, el cron barre el excedente a la tesorería. */
+  HOT_TARGET_SOL?: string;
+  /** Cron: SOL mínimos en la wallet de pagos para crear sola la config DBC (por defecto 0.015). */
+  DBC_BOOTSTRAP_MIN_SOL?: string;
+  /** Cron: excedente mínimo (SOL) para barrer a la tesorería (por defecto 0.01). */
+  SWEEP_MIN_SOL?: string;
   /** Solo pruebas locales: base alternativa de DexScreener. */
   DEXSCREENER_API_URL?: string;
 }

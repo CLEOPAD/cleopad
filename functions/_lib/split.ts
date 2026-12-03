@@ -27,7 +27,7 @@ const viable = (balance: number, amount: number) => amount === 0 || balance + am
  *    ("arranque" de la wallet vacía); si ni así alcanza, toda la comisión va a la tesorería y la parte queda como deuda pendiente.
  *  - Si la parte de la tesorería no fuera viable (tesorería vacía), todo va a la hot wallet o, si tampoco, todo a la tesorería.
  */
-export function planSplit(p: { fee: number; shareBps: number; split: boolean; treasury: string; payout: string | null; treasuryBalance: number; payoutBalance: number }): SplitPlan {
+export function planSplit(p: { fee: number; shareBps: number; split: boolean; treasury: string; payout: string | null; treasuryBalance: number; payoutBalance: number; payoutTarget?: number }): SplitPlan {
   const fee = Math.max(0, Math.floor(p.fee));
   const done = (toPayout: number, reason: string): SplitPlan => {
     const toTreasury = fee - toPayout;
@@ -37,9 +37,14 @@ export function planSplit(p: { fee: number; shareBps: number; split: boolean; tr
     return { transfers, treasuryLamports: toTreasury, payoutLamports: toPayout, reason };
   };
   if (fee === 0) return done(0, 'sin comisión');
-  if (!p.split || !p.payout || p.shareBps <= 0) return done(0, 'todo a la tesorería');
-  let toPayout = Math.min(fee, Math.floor((fee * p.shareBps) / 10_000));
-  let reason = 'reparto normal';
+  // Auto-arranque: mientras la wallet de pagos esté por debajo de su colchón operativo (payoutTarget), parte de CADA comisión (hasta lo que falte)
+  // va a ella; el cron barre a la tesorería todo lo que sobre. Así la wallet que firma (config, cobros, migraciones, pagos) se financia sola.
+  const deficit = p.payout && (p.payoutTarget ?? 0) > 0 ? Math.max(0, (p.payoutTarget ?? 0) - p.payoutBalance) : 0;
+  const share = p.split && p.payout && p.shareBps > 0 ? Math.min(fee, Math.floor((fee * p.shareBps) / 10_000)) : 0;
+  if (!p.payout) return done(0, 'todo a la tesorería');
+  const topUp = Math.min(fee, deficit);
+  let toPayout = Math.max(share, topUp);
+  let reason = topUp > share ? 'colchón operativo de la wallet de pagos' : toPayout > 0 ? 'reparto normal' : 'todo a la tesorería';
   if (!viable(p.payoutBalance, toPayout)) {
     const needed = RENT_EXEMPT_MIN - p.payoutBalance;
     if (needed <= fee) { toPayout = needed; reason = 'arranque de la hot wallet (mínimo de renta)'; }
@@ -55,6 +60,13 @@ export function planSplit(p: { fee: number; shareBps: number; split: boolean; tr
 const balanceOf = (env: Env, address: string): Promise<number> =>
   cached(`bal:${address}`, 8, async () => (await rpcWithFallback<{ value: number }>(env, 'getBalance', [address, { commitment: 'confirmed' }]).catch(() => null))?.value ?? 0);
 
+/** Colchón operativo de la wallet de pagos (SOL). Por debajo, las comisiones la rellenan primero; por encima, el cron barre el excedente a la tesorería. 0 = desactivado. */
+export const hotTargetLamports = (env: Env): number => {
+  const raw = env.HOT_TARGET_SOL?.trim();
+  const v = raw === undefined || raw === '' ? 0.1 : Number(raw);
+  return Number.isFinite(v) && v >= 0 && v <= 10 ? Math.round(v * 1_000_000_000) : 100_000_000;
+};
+
 /** Modo de reparto: 'referred' (por defecto: solo si quien paga fue invitado) o 'all' (siempre). */
 export const splitMode = (env: Env): 'referred' | 'all' => (env.FEE_SPLIT_MODE === 'all' ? 'all' : 'referred');
 
@@ -69,6 +81,12 @@ export async function feePlan(env: Env, db: Supabase | null, userId: string | nu
   if (!treasury) return { transfers: [], treasuryLamports: 0, payoutLamports: 0, reason: 'tesorería no configurada' };
   const payout = payoutWalletOf(env);
   const split = payout !== null && (splitMode(env) === 'all' || (await hasReferrer(db, userId)));
-  const [treasuryBalance, payoutBalance] = split && payout ? await Promise.all([balanceOf(env, treasury), balanceOf(env, payout)]) : [Number.MAX_SAFE_INTEGER, 0];
-  return planSplit({ fee, shareBps, split, treasury, payout, treasuryBalance, payoutBalance });
+  const payoutTarget = payout ? hotTargetLamports(env) : 0;
+  const [treasuryBalance, payoutBalance] = (split || payoutTarget > 0) && payout ? await Promise.all([balanceOf(env, treasury), balanceOf(env, payout)]) : [Number.MAX_SAFE_INTEGER, 0];
+  return planSplit({ fee, shareBps, split, treasury, payout, treasuryBalance, payoutBalance, payoutTarget });
 }
+
+/** Colchón de comisión de red que se deja al reenviar/barrer. */
+export const TX_FEE_BUFFER = 20_000;
+/** Cuánto de lo recién cobrado se puede mandar a la tesorería en la MISMA transacción sin tocar el colchón ni lo adeudado a referidores. */
+export const forwardable = (balance: number, claimed: number, keep: number) => Math.max(0, Math.min(claimed, balance + claimed - TX_FEE_BUFFER - keep));

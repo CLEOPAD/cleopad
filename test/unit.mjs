@@ -47,6 +47,33 @@ try {
   }
   check('invariantes: suma exacta y ninguna cuenta queda bajo la renta (barrido de casos)', failed === 0);
 
+  console.log('\n--- Colchón operativo de la wallet de pagos (auto-arranque) ---');
+  const TARGET = 100_000_000;
+  p = planSplit({ ...base, split: false, fee: 40_000_000, payoutBalance: 0, payoutTarget: TARGET });
+  check('sin referidor y wallet vacía: toda la comisión (40M) rellena el colchón', p.payoutLamports === 40_000_000 && p.treasuryLamports === 0 && p.reason.includes('colchón'), JSON.stringify(p));
+  p = planSplit({ ...base, split: false, fee: 40_000_000, payoutBalance: 80_000_000, payoutTarget: TARGET });
+  check('colchón a 20M de llenarse: 20M a la wallet y 20M a tesorería', p.payoutLamports === 20_000_000 && p.treasuryLamports === 20_000_000, JSON.stringify(p));
+  p = planSplit({ ...base, split: false, fee: 40_000_000, payoutBalance: TARGET, payoutTarget: TARGET });
+  check('colchón lleno y sin referidor: todo a tesorería', p.payoutLamports === 0 && p.treasuryLamports === 40_000_000, JSON.stringify(p));
+  p = planSplit({ ...base, fee: 40_000_000, payoutBalance: 99_000_000, payoutTarget: TARGET });
+  check('con referidor y colchón casi lleno: se mantiene el 25 % de referidos (el mayor de los dos)', p.payoutLamports === 10_000_000, JSON.stringify(p));
+  p = planSplit({ ...base, split: false, fee: 500_000, payoutBalance: 0, payoutTarget: TARGET });
+  check('comisión menor a la renta con wallet vacía: todo a tesorería (no se envía una transferencia inválida)', p.payoutLamports === 0 && p.treasuryLamports === 500_000, JSON.stringify(p));
+  p = planSplit({ ...base, split: false, fee: 1_000_000, payoutBalance: 0, payoutTarget: TARGET, treasuryBalance: 0 });
+  check('tesorería vacía y comisión de 1M: las dos cuentas quedan válidas', (p.treasuryLamports === 0 || p.treasuryLamports >= RENT_EXEMPT_MIN) && (p.payoutLamports === 0 || p.payoutLamports >= RENT_EXEMPT_MIN), JSON.stringify(p));
+  p = planSplit({ ...base, split: false, fee: 40_000_000, payoutBalance: 0 });
+  check('sin colchón configurado (payoutTarget ausente): comportamiento anterior', p.payoutLamports === 0 && p.treasuryLamports === 40_000_000);
+  for (const fee of [1, 890_879, 1_000_000, 40_000_000, 1e9]) for (const pb of [0, 890_880, 50_000_000, TARGET]) for (const tb of [0, 5e9]) for (const split of [true, false]) {
+    if (tb === 0 && fee < RENT_EXEMPT_MIN && pb + fee < RENT_EXEMPT_MIN) continue;
+    const q = planSplit({ ...base, fee, payoutBalance: pb, treasuryBalance: tb, split, payoutTarget: TARGET });
+    if (sum(q) !== fee || (q.payoutLamports > 0 && pb + q.payoutLamports < RENT_EXEMPT_MIN) || (q.treasuryLamports > 0 && tb + q.treasuryLamports < RENT_EXEMPT_MIN)) check(`invariantes con colchón fee=${fee} hot=${pb} tre=${tb} split=${split}`, false, JSON.stringify(q));
+  }
+  check('invariantes con colchón: suma exacta y renta mínima en todos los casos', failed === 0);
+  const { forwardable } = split;
+  check('forwardable: con el colchón lleno se reenvía todo lo cobrado (menos nada)', forwardable(100_000_000, 50_000_000, 100_000_000) === 49_980_000, String(forwardable(100_000_000, 50_000_000, 100_000_000)));
+  check('forwardable: con el colchón a medias, lo cobrado lo rellena primero', forwardable(60_000_000, 50_000_000, 100_000_000) === 10_000_000 - 20_000, String(forwardable(60_000_000, 50_000_000, 100_000_000)));
+  check('forwardable: nunca negativo ni mayor a lo cobrado', forwardable(0, 50_000_000, 100_000_000) === 0 && forwardable(9e12, 5, 100) === 5);
+
   console.log('\n--- Web Push: cifrado y VAPID ---');
   const ua = createECDH('prime256v1'); ua.generateKeys();
   const auth = Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(16)));

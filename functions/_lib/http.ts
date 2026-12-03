@@ -7,7 +7,12 @@ export const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8' 
 export const json = (data: unknown, status = 200, extra: Record<string, string> = {}) =>
   new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...extra } });
 
+/** Tope de cuerpo JSON (la imagen de un lanzamiento va en base64: ≤ 900 KB → ~1,2 MB). */
+export const MAX_JSON_BYTES = 2_000_000;
+
 export async function readJson<T extends Record<string, unknown>>(request: Request): Promise<T> {
+  const declared = Number(request.headers.get('content-length') ?? 0);
+  if (declared > MAX_JSON_BYTES) throw new HttpError(413, 'La petición es demasiado grande.');
   try {
     const body = await request.json();
     if (body && typeof body === 'object' && !Array.isArray(body)) return body as T;
@@ -31,4 +36,20 @@ export function str(value: unknown, field: string, { min = 0, max }: { min?: num
 export async function sha(value: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
   return [...new Uint8Array(digest)].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Nombres que nadie sin rol de equipo puede usar para hacerse pasar por CLEOPAD (perfil y autor de calls). */
+const RESERVED = /(cleopad|cle0pad|cl3opad|fundador|founder|soporte|support|moderador|moderator|official|oficial)/i;
+const RESERVED_WORD = /(^|[^a-z])admin/i;
+export const isReservedName = (name: string): boolean => {
+  const base = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return RESERVED.test(base.replace(/[\s_.\-]+/g, '')) || RESERVED_WORD.test(base);
+};
+export const RESERVED_MSG = 'Ese nombre está reservado para el equipo de CLEOPAD. Elige otro.';
+
+/** Límite por usuario contando filas recientes (sin tabla nueva). */
+export async function limitRecent(db: { rest: <T>(path: string) => Promise<T> }, table: string, userCol: string, userId: string, windowMs: number, max: number, message: string): Promise<void> {
+  const since = new Date(Date.now() - windowMs).toISOString();
+  const rows = await db.rest<{ created_at: string }[]>(`${table}?select=created_at&${userCol}=eq.${encodeURIComponent(userId)}&created_at=gte.${encodeURIComponent(since)}&limit=${max}`);
+  if (rows.length >= max) throw new HttpError(429, message);
 }

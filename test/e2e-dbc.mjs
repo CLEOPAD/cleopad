@@ -9,8 +9,9 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 const LAMPORTS = 1_000_000_000;
 
 export async function runDbcSuite(t) {
-  const { call, check, sign, adminTok, ACCOUNTS, txs, db, PRIVY_WALLETS, SENT, STORED, b58, TREASURY, HOT, runCron, userHash } = t;
+  const { call, check, sign, adminTok, ACCOUNTS, txs, db, PRIVY_WALLETS, SENT, STORED, RPC, b58, TREASURY, HOT, runCron, runCron2, userHash } = t;
   console.log('\n--- Lanzamientos DBC (Meteora) ---');
+  const B0 = process.env.BASE;
   const legacy = (b64) => Transaction.from(Buffer.from(b64, 'base64'));
   const keyOf = (tx) => tx.compileMessage().accountKeys.map((k) => k.toBase58());
   const transfersTo = (tx, source, dest) => tx.instructions.filter((ix) => ix.programId.equals(SystemProgram.programId) && ix.data.readUInt32LE(0) === 2 && ix.keys[0].pubkey.toBase58() === source && ix.keys[1].pubkey.toBase58() === dest).reduce((a, ix) => a + Number(ix.data.readBigUInt64LE(4)), 0);
@@ -55,7 +56,7 @@ export async function runDbcSuite(t) {
 
   // ───────── Lanzar: transacción armada por el servidor ─────────
   const prepare = (over = {}, token = carolTok) => call('/dbc/prepare', { method: 'POST', token, body: { ...base, ...over } });
-  r = await prepare();
+  { const t0 = performance.now(); r = await prepare(); console.log(`  ⏱ /dbc/prepare (SDK + firma + subida) ${Math.round(performance.now() - t0)} ms de pared (con mocks locales; la CPU real es menor)`); }
   if (r.status !== 200) await new Promise((res) => setTimeout(res, 1500)); // deja que wrangler imprima el error
   check('prepare: devuelve transacción, mint, pool y metadatos', r.status === 200 && r.json.transaction && r.json.mint && r.json.pool && /\/storage\/v1\/object\/public\/launch-assets\/.+\.json$/.test(r.json.metadataUri), JSON.stringify(r.json)?.slice(0, 300));
   const L1 = r.json; const tx1 = legacy(L1.transaction);
@@ -120,7 +121,7 @@ export async function runDbcSuite(t) {
 
   // ───────── Operar en la curva ─────────
   const q = (mint, side, amount) => call('/swap/quote', { method: 'POST', body: { mint, side, amount, slippageBps: 100 } });
-  r = await q(L1.mint, 'buy', String(0.1 * LAMPORTS));
+  { const t0 = performance.now(); r = await q(L1.mint, 'buy', String(0.1 * LAMPORTS)); console.log(`  ⏱ /swap/quote en la curva ${Math.round(performance.now() - t0)} ms de pared`); }
   check('swap/quote: compra en la curva con la matemática del programa (ruta «Curva CLEOPAD»)', r.status === 200 && r.json.onCurve === true && r.json.route[0] === 'Curva CLEOPAD' && BigInt(r.json.outAmount) > 0n && BigInt(r.json.minOut) <= BigInt(r.json.outAmount) && Number(r.json.feeLamports) === 500_000, JSON.stringify(r.json));
   const out = r.json.outAmount;
   r = await q(L1.mint, 'sell', out);
@@ -128,7 +129,7 @@ export async function runDbcSuite(t) {
   r = await q(L2.mint, 'buy', String(0.1 * LAMPORTS)); check('swap/quote: curva completa -> avisa que está graduando (sin cotizar)', r.status === 200 && r.json.onCurve === true && r.json.curveComplete === true && r.json.outAmount === '0', JSON.stringify(r.json));
   r = await q(L3.mint, 'buy', String(0.1 * LAMPORTS)); check('swap/quote: moneda graduada ya NO usa la curva (va por Jupiter)', r.json?.onCurve !== true, JSON.stringify(r.json));
   const build = (mint, side, amount, token = carolTok, wallet = CAROL_W) => call('/swap/build', { method: 'POST', token, body: { mint, side, amount, slippageBps: 100, wallet } });
-  r = await build(L1.mint, 'buy', String(0.1 * LAMPORTS));
+  { const t0 = performance.now(); r = await build(L1.mint, 'buy', String(0.1 * LAMPORTS)); console.log(`  ⏱ /swap/build en la curva ${Math.round(performance.now() - t0)} ms de pared`); }
   const sb = r.status === 200 ? legacy(r.json.transaction) : null;
   check('swap/build: compra en la curva = swap del programa DBC + comisión CLEOPAD + memo de swap', r.status === 200 && r.json.onCurve === true && sb && hasDbc(sb) && transfersTo(sb, CAROL_W, TREASURY) === 500_000 && memoOf(sb).includes(`cleopad:swap:${userHash('did:privy:carol')}`) && sb.feePayer.toBase58() === CAROL_W, JSON.stringify(r).slice(0, 300));
   r = await build(L2.mint, 'buy', String(0.1 * LAMPORTS)); check('swap/build: curva completa -> 409', r.status === 409, JSON.stringify(r));
@@ -144,6 +145,43 @@ export async function runDbcSuite(t) {
   check('claim-creator: arma el cobro firmado por el CREADOR (su wallet paga y firma)', r.status === 200 && r.json.transactions.length === 1 && ct && hasDbc(ct) && ct.feePayer.toBase58() === CAROL_W && Math.abs(r.json.totalSol - 0.035) < 1e-9, JSON.stringify(r).slice(0, 300));
   r = await call('/dbc/claim-creator', { method: 'POST', token: bobTok, body: { wallet: PRIVY_WALLETS['did:privy:bob2'][0] } }); check('claim-creator: quien no creó nada no obtiene transacciones', r.status === 200 && r.json.transactions.length === 0, JSON.stringify(r));
 
+
+  // ───────── Imágenes: el creador edita su moneda; un moderador puede ocultar la imagen ─────────
+  console.log('\n--- Imágenes de monedas: editar, /api/logo y moderación ---');
+  const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFklEQVR42mP8z8Dwn4GBgYGJAQoAHxcCAr7FQ+sAAAAASUVORK5CYII=';
+  r = await call('/dbc/update', { method: 'POST', body: { mint: L1.mint, description: 'x' } }); check('update sin sesión -> 401', r.status === 401);
+  r = await call('/dbc/update', { method: 'POST', token: bobTok, body: { mint: L1.mint, description: 'robo' } }); check('update: solo el creador (otro usuario -> 404, no filtra nada)', r.status === 404, JSON.stringify(r));
+  r = await call('/dbc/update', { method: 'POST', token: carolTok, body: { mint: L1.mint } }); check('update: sin cambios -> 400', r.status === 400, JSON.stringify(r));
+  r = await call('/dbc/update', { method: 'POST', token: carolTok, body: { mint: L1.mint, twitter: 'javascript:alert(1)' } }); check('update: red social peligrosa -> 400', r.status === 400);
+  r = await call('/dbc/update', { method: 'POST', token: carolTok, body: { mint: L1.mint, image: 'data:image/svg+xml;base64,PHN2Zy8+' } }); check('update: SVG (XSS) y no-imágenes -> 400', r.status === 400);
+  r = await call('/dbc/update', { method: 'POST', token: carolTok, body: { mint: L1.mint, image: 'data:image/png;base64,' + Buffer.from('<script>alert(1)</script>').toString('base64') } }); check('update: bytes que no son PNG aunque digan serlo -> 400', r.status === 400);
+  r = await call('/dbc/update', { method: 'POST', token: carolTok, body: { mint: L1.mint, image: 'data:image/png;base64,' + Buffer.alloc(950_000, 1).toString('base64') } }); check('update: imagen sobre el límite de 900 KB -> 400', r.status === 400);
+  const storedBefore = STORED.length;
+  r = await call('/dbc/update', { method: 'POST', token: carolTok, body: { mint: L1.mint, description: 'Descripción nueva 🐱', twitter: '@gato_nuevo', image: PNG2 } });
+  const newImg = r.json?.imageUrl;
+  check('update: el creador cambia imagen, descripción y redes', r.status === 200 && r.json.launchpad.description === 'Descripción nueva 🐱' && r.json.launchpad.twitter === 'https://x.com/gato_nuevo' && newImg && newImg !== L1.imageUrl && /\.png$/.test(newImg), JSON.stringify(r).slice(0, 300));
+  const rowL1 = db.dbc_launches.find((x) => x.mint === L1.mint);
+  const metaRewrite = STORED.slice(storedBefore).find((o) => o.type?.includes('json'));
+  check('update: la imagen nueva y el JSON de metadatos (misma URL on-chain) se guardaron en el bucket', STORED.length >= storedBefore + 2 && metaRewrite && metaRewrite.path === rowL1.metadata_uri.split('/launch-assets/')[1] && JSON.parse(metaRewrite.text).image === newImg && JSON.parse(metaRewrite.text).description === 'Descripción nueva 🐱' && r.json.metadataUpdated === true, JSON.stringify(metaRewrite));
+  r = await call('/dbc/update', { method: 'POST', token: carolTok, body: { mint: L1.mint, description: 'otra' } }); check('update: límite de frecuencia (429 si edita dos veces seguidas)', r.status === 429, JSON.stringify(r));
+  r = await fetch(`${B0}/api/logo/${L1.mint}`, { redirect: 'manual' }); check('/api/logo/:mint: la imagen del creador manda y se sirve en toda la app (302 a su imagen)', r.status === 302 && r.headers.get('location') === newImg, `${r.status} ${r.headers.get('location')}`);
+  r = await call(`/dbc/token/${L1.mint}`); check('dbc/token: devuelve la imagen nueva', r.status === 200 && r.json.imageUrl === newImg && r.json.launchpad.imageHidden === false, JSON.stringify(r.json).slice(0, 200));
+
+  // Moderación
+  db.staff_roles.push({ user_id: 'did:privy:bob2', role: 'moderator', granted_by: 'admin' });
+  r = await call('/dbc/image/hide', { method: 'POST', body: { mint: L4.mint, hidden: true } }); check('image/hide sin sesión -> 401', r.status === 401);
+  r = await call('/dbc/image/hide', { method: 'POST', token: aliceTok, body: { mint: L4.mint, hidden: true } }); check('image/hide: usuario normal -> 403', r.status === 403);
+  r = await call('/dbc/image/hide', { method: 'POST', token: carolTok, body: { mint: L4.mint, hidden: true } }); check('image/hide: ni el propio creador puede moderarse (403)', r.status === 403);
+  const storedBeforeHide = STORED.length;
+  r = await call('/dbc/image/hide', { method: 'POST', token: bobTok, body: { mint: L4.mint, hidden: true } }); check('image/hide: un moderador oculta la imagen', r.status === 200 && r.json.hidden === true && db.dbc_launches.find((x) => x.mint === L4.mint).image_hidden === true && db.dbc_launches.find((x) => x.mint === L4.mint).image_hidden_by === 'did:privy:bob2', JSON.stringify(r));
+  const hideMeta = STORED.slice(storedBeforeHide).find((o) => o.type?.includes('json'));
+  check('image/hide: los metadatos pasan al logo de CLEOPAD', hideMeta && /pwa-512\.png$/.test(JSON.parse(hideMeta.text).image), hideMeta?.text);
+  r = await fetch(`${B0}/api/logo/${L4.mint}`, { redirect: 'manual' }); check('/api/logo/:mint: imagen oculta -> 404 (se ven las iniciales de color en toda la app)', r.status === 404, String(r.status));
+  r = await call(`/dbc/token/${L4.mint}`); check('dbc/token: imagen oculta -> sin imageUrl y marcada', r.status === 200 && r.json.imageUrl === null && r.json.launchpad.imageHidden === true, JSON.stringify(r.json).slice(0, 200));
+  r = await call('/dbc/image/hide', { method: 'POST', token: adminTok, body: { mint: L4.mint, hidden: false } }); check('image/hide: el admin vuelve a mostrarla', r.status === 200 && db.dbc_launches.find((x) => x.mint === L4.mint).image_hidden === false);
+  r = await call('/dbc/image/hide', { method: 'POST', token: adminTok, body: { mint: addrOf(), hidden: true } }); check('image/hide: moneda que no es de CLEOPAD -> 404', r.status === 404);
+  db.staff_roles.splice(db.staff_roles.findIndex((x) => x.user_id === 'did:privy:bob2'), 1);
+
   // ───────── Fundador: config, cobro de comisiones ─────────
   r = await call('/admin/dbc'); check('admin/dbc sin sesión -> 401', r.status === 401);
   r = await call('/admin/dbc', { token: aliceTok }); check('admin/dbc como usuario normal -> 403', r.status === 403);
@@ -151,7 +189,7 @@ export async function runDbcSuite(t) {
   check('admin/dbc: resumen (monedas, graduadas, comisiones del partner, cobro manual)', r.status === 200 && r.json.launches === 4 && r.json.graduated === 1 && r.json.autoClaim === false && r.json.claimMode === 'treasury' && Math.abs(r.json.claimableTradingSol - 0.05) < 1e-9 && r.json.creationUnclaimed === 4 && Math.abs(r.json.claimableCreationSol - 4 * 0.009) < 1e-9, JSON.stringify(r.json).slice(0, 400));
   r = await call('/admin/dbc/config/build', { method: 'POST', token: adminTok, body: { wallet: addrOf() } }); check('config/build: ya existe una config -> 409 (no se duplica)', r.status === 409, JSON.stringify(r));
   const ADMIN_W = addrOf();
-  r = await call('/admin/dbc/config/build', { method: 'POST', token: adminTok, body: { wallet: ADMIN_W, force: true } });
+  r = await call('/admin/dbc/config/build', { method: 'POST', token: adminTok, body: { wallet: ADMIN_W, force: true, claimer: 'treasury' } });
   const cb = r.status === 200 ? legacy(r.json.transaction) : null;
   check('config/build (forzado): crea la config con cobradora = tesorería, paga y firma el admin, la clave de la config firma en el servidor', r.status === 200 && r.json.feeClaimer === TREASURY && cb && hasDbc(cb) && cb.feePayer.toBase58() === ADMIN_W && cb.signatures.some((s) => s.publicKey.toBase58() === r.json.config && s.signature), JSON.stringify(r).slice(0, 300));
   r = await call('/admin/dbc/config/build', { method: 'POST', token: adminTok, body: { wallet: ADMIN_W, force: true, claimer: 'payout' } }); check('config/build con cobradora «payout»: cobro automático por la wallet de pagos', r.status === 200 && r.json.feeClaimer === HOT, JSON.stringify(r).slice(0, 200));
@@ -181,7 +219,10 @@ export async function runDbcSuite(t) {
   ACCOUNTS[row1.pool] = poolAccount({ config: CFG_HOT, mint: C1, creator: CAROL_W, reserve: 50 * LAMPORTS, partnerFee: 200_000_000, creatorFee: 100_000_000 });
   ACCOUNTS[row2.pool] = poolAccount({ config: CFG_HOT, mint: C2, creator: CAROL_W, reserve: THRESHOLD_LAMPORTS, finished: true });
   ACCOUNTS[row3.pool] = poolAccount({ config: CFG_HOT, mint: C3, creator: CAROL_W, reserve: THRESHOLD_LAMPORTS, migrated: true, finished: true });
+  const tc0 = performance.now();
+  RPC.hotBalance = 6_000_000_000; // colchón del cron de pruebas = 5 SOL: 1 SOL de excedente
   await runCron();
+  console.log(`  ⏱ ciclo completo del cron (4 curvas, 3 cobros/migraciones firmados) ${Math.round(performance.now() - tc0)} ms de pared`);
   const r1 = db.dbc_launches.find((x) => x.id === row1.id), r2 = db.dbc_launches.find((x) => x.id === row2.id), r3 = db.dbc_launches.find((x) => x.id === row3.id);
   check('cron: sincroniza reservas, comisiones por cobrar y progreso de cada curva', Number(r1.quote_reserve_lamports) === 50 * LAMPORTS && Number(r1.threshold_lamports) === THRESHOLD_LAMPORTS && Number(r1.creator_unclaimed_lamports) === 100_000_000 && r1.synced_at, JSON.stringify(r1));
   check('cron: marca la curva llena (con fecha) y la graduada', r2.curve_complete === true && r2.completed_at && r3.migrated === true && r3.migrated_at, JSON.stringify([r2, r3]));
@@ -199,8 +240,57 @@ export async function runDbcSuite(t) {
   const attempted = db.dbc_launches.find((x) => x.id === row3.id);
   check('cron: la curva graduada no se intenta migrar otra vez', !attempted.migration_attempted_at);
   const beforeSent = SENT.length; void migCount;
+  const sweepTx = decs.find((d) => d.keys[0] === HOT && sysTransfers(d).length === 1 && sysTransfers(d)[0].to === TREASURY && !d.keys.includes(DBC_PROGRAM));
+  check('cron: barre a la tesorería el excedente sobre el colchón (6 SOL − 5 SOL de colchón − deuda a referidores) y lo registra', sweepTx && sysTransfers(sweepTx)[0].lamports > 500_000_000 && sysTransfers(sweepTx)[0].lamports < 1_000_000_000 && db.dbc_claims.some((c) => c.kind === 'sweep'), JSON.stringify(decs.map((d) => sysTransfers(d))));
   ACCOUNTS[row1.pool] = poolAccount({ config: CFG_HOT, mint: C1, creator: CAROL_W, reserve: 50 * LAMPORTS, partnerFee: 0, creatorFee: 100_000_000 });
+  RPC.hotBalance = 5_000_000_000; // justo el colchón: nada que barrer
   await runCron();
-  check('cron: sin comisiones nuevas ni curvas atascadas no envía nada (la migración no se reintenta antes de 30 min)', SENT.length === beforeSent, `${SENT.length} vs ${beforeSent}`);
+  check('cron: sin comisiones nuevas, sin excedente ni curvas atascadas no envía nada (la migración no se reintenta antes de 30 min)', SENT.length === beforeSent, `${SENT.length} vs ${beforeSent}`);
   check('cron: el panel del cron registró la tarea dbc', db.cron_runs.some((c) => c.task === 'dbc' && c.ok === true), JSON.stringify(db.cron_runs.map((c) => [c.task, c.ok])));
+
+  // Cobro con la wallet de pagos POR DEBAJO de su colchón: lo cobrado primero rellena el colchón; solo se reenvía el resto a la tesorería.
+  ACCOUNTS[row1.pool] = poolAccount({ config: CFG_HOT, mint: C1, creator: CAROL_W, reserve: 50 * LAMPORTS, partnerFee: 200_000_000, creatorFee: 100_000_000 });
+  RPC.hotBalance = 4_950_000_000; // 0.05 SOL por debajo del colchón
+  const beforeC = SENT.length;
+  await runCron();
+  const decC = SENT.slice(beforeC).map((b) => t.decodeTx(b));
+  const claimC = decC.find((d) => d.keys.includes(DBC_PROGRAM) && sysTransfers(d).some((x) => x.to === TREASURY));
+  const fwd = claimC ? sysTransfers(claimC).find((x) => x.to === TREASURY).lamports : -1;
+  check('cron: con la wallet de pagos bajo su colchón, se queda con lo necesario del cobro (0.05 SOL) y reenvía solo el resto a la tesorería', fwd > 100_000_000 && fwd < 200_000_000, `reenviado=${fwd} txs=${decC.length}`);
+  RPC.hotBalance = 5_000_000_000;
+
+  // ───────── Auto-arranque: el cron crea SOLO la config (pagador y cobradora = wallet de pagos) y la guarda en Supabase ─────────
+  console.log('\n--- Lanzamientos DBC: auto-arranque (config creada por el cron) ---');
+  db.dbc_launches.length = 0; db.dbc_settings.length = 0; db.dbc_claims.length = 0;
+  const summaryOf = () => db.cron_runs.find((c) => c.task === 'dbc')?.summary;
+  RPC.hotBalance = 2_000_000; // 0.002 SOL: no alcanza para el rent de la config
+  let b0 = SENT.length;
+  await runCron2();
+  check('auto-arranque: con la wallet de pagos casi vacía espera (no envía nada) y lo explica', SENT.length === b0 && /se rellena sola/.test(summaryOf()?.skipped ?? ''), JSON.stringify(summaryOf()));
+  RPC.hotBalance = 5_000_000_000;
+  db.dbc_settings.push({ key: 'config_lock', value: `${new Date().toISOString()}|${addrOf()}` });
+  b0 = SENT.length;
+  await runCron2();
+  check('auto-arranque: con un candado reciente (otra ejecución creándola) no duplica la config', !SENT.slice(b0).some((x) => t.decodeTx(x).keys.includes(DBC_PROGRAM)) && !db.dbc_settings.some((x) => x.key === 'config'), JSON.stringify(db.dbc_settings));
+  db.dbc_settings.length = 0;
+  RPC.onSend = (b64) => { // al "confirmarse", la config existe on-chain en la dirección que generó el servidor
+    const tx = Transaction.from(Buffer.from(b64, 'base64'));
+    if (tx.signatures.length === 2 && tx.instructions.some((ix) => ix.programId.toBase58() === DBC_PROGRAM)) {
+      const signers = tx.signatures.map((x) => x.publicKey.toBase58()).filter((k) => k !== HOT);
+      for (const k of signers) ACCOUNTS[k] = configAccount({ feeClaimer: HOT, leftover: TREASURY });
+      RPC.createdConfig = signers[0];
+    }
+  };
+  b0 = SENT.length;
+  await runCron2();
+  const created = SENT.slice(b0).map((b) => t.decodeTx(b)).find((d) => d.keys.includes(DBC_PROGRAM) && RPC.createdConfig && d.keys.includes(RPC.createdConfig));
+  const saved = db.dbc_settings.find((x) => x.key === 'config');
+  check('auto-arranque: crea la config con la wallet de pagos como pagadora y firmante, y la clave de la config', created && created.keys[0] === HOT && created.tx.signatures[HOT] instanceof Uint8Array && created.tx.signatures[RPC.createdConfig] instanceof Uint8Array, `${RPC.createdConfig} ${SENT.length - b0}`);
+  check('auto-arranque: guarda DBC_CONFIG en dbc_settings, libera el candado y registra la creación', saved && saved.value === RPC.createdConfig && !db.dbc_settings.some((x) => x.key === 'config_lock') && db.dbc_claims.some((c) => c.kind === 'config') && summaryOf()?.configCreated === RPC.createdConfig, JSON.stringify([db.dbc_settings, summaryOf()]));
+  b0 = SENT.length;
+  await runCron2();
+  const metaTx = SENT.slice(b0).map((b) => t.decodeTx(b));
+  check('auto-arranque: en el siguiente ciclo publica el perfil de socio de CLEOPAD en Meteora (también firmado por la wallet de pagos) y no repite la config', metaTx.length >= 1 && metaTx.every((d) => d.keys[0] === HOT) && db.dbc_settings.find((x) => x.key === 'partner_metadata')?.value === 'done' && db.dbc_settings.filter((x) => x.key === 'config').length === 1, JSON.stringify([db.dbc_settings, summaryOf()]));
+  RPC.onSend = null;
+  r = await call('/dbc/config', { }); void r;
 }

@@ -44,6 +44,7 @@ const common = {
   DBC_CONFIG: CFG_TREASURY,
   FEE_DBC_LAUNCH_SOL: '0.05',
   DBC_AUTO_MIGRATE: '1',
+  HOT_TARGET_SOL: '0', // Pages: sin auto-relleno de la wallet de pagos en las pruebas antiguas (el relleno se prueba aparte con planSplit y con el cron)
 };
 const start = (port, extra) => {
   const args = ['wrangler', 'pages', 'dev', 'dist', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', `.wrangler/e2e-${port}`, '--inspector-port', String(port + 100)];
@@ -59,8 +60,11 @@ const waitFor = async (port) => {
   }
   throw new Error(`wrangler no arrancó en :${port}`);
 };
-const startCron = (port) => {
-  const vars = { ...common, TREASURY_WALLET: 'BCxX3UFEFhyjSgsWAsw5uBmsKEmPQWFxvxs9bpJqmc6p', PAYOUT_WALLET_ADDRESS: HOT_ADDRESS, PAYOUT_WALLET_SECRET: HOT_SECRET, DBC_CONFIG: CFG_HOT, DBC_AUTO_CLAIM_MIN_SOL: '0.01', PAYOUT_CONFIRM_WAIT_MS: '1200' };
+const startCron = (port, bootstrap = false) => {
+  // 8823: config conocida (DBC_CONFIG), colchón de 5 SOL = el saldo simulado (sin barridos en las pruebas antiguas).
+  // 8824: SIN config conocida → el cron la crea solo (auto-arranque), colchón de 0.1 SOL.
+  const vars = { ...common, TREASURY_WALLET: 'BCxX3UFEFhyjSgsWAsw5uBmsKEmPQWFxvxs9bpJqmc6p', PAYOUT_WALLET_ADDRESS: HOT_ADDRESS, PAYOUT_WALLET_SECRET: HOT_SECRET, DBC_CONFIG: CFG_HOT, DBC_AUTO_CLAIM_MIN_SOL: '0.01', PAYOUT_CONFIRM_WAIT_MS: '1200', HOT_TARGET_SOL: bootstrap ? '0.1' : '5', DBC_BOOTSTRAP_MIN_SOL: '0.015' };
+  if (bootstrap) delete vars.DBC_CONFIG;
   const args = ['wrangler', 'dev', '--config', 'workers/cron/wrangler.toml', '--port', String(port), '--ip', '127.0.0.1', '--test-scheduled', '--persist-to', `.wrangler/e2e-${port}`, '--inspector-port', String(port + 100)];
   for (const [k, v] of Object.entries(vars)) args.push('--var', `${k}:${v}`);
   const child = spawn('npx', args, { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
@@ -78,12 +82,13 @@ const servers = [
   start(8821, { TREASURY_WALLET: 'BCxX3UFEFhyjSgsWAsw5uBmsKEmPQWFxvxs9bpJqmc6p', PAYOUT_WALLET_ADDRESS: HOT_ADDRESS }),
   start(8822, { TREASURY_WALLET: '' }),
   startCron(8823),
+  startCron(8824, true),
 ];
 let code = 1;
 try {
-  await Promise.all([waitFor(8821), waitFor(8822), waitForCron(8823)]);
+  await Promise.all([waitFor(8821), waitFor(8822), waitForCron(8823), waitForCron(8824)]);
   code = await new Promise((resolve) => {
-    const t = spawn('node', ['test/e2e.mjs'], { stdio: 'inherit', env: { ...process.env, BASE: 'http://127.0.0.1:8821', BASE_NOFEES: 'http://127.0.0.1:8822', BASE_CRON: 'http://127.0.0.1:8823', HOT_ADDRESS } });
+    const t = spawn('node', ['test/e2e.mjs'], { stdio: 'inherit', env: { ...process.env, BASE: 'http://127.0.0.1:8821', BASE_NOFEES: 'http://127.0.0.1:8822', BASE_CRON: 'http://127.0.0.1:8823', BASE_CRON2: 'http://127.0.0.1:8824', HOT_ADDRESS } });
     t.on('exit', (c) => resolve(c ?? 1));
   });
 } catch (error) { console.error(error.message); }

@@ -16,7 +16,9 @@
     "test:live": "node test/live-split.mjs",
     "brand": "node scripts/gen-brand.mjs && node scripts/gen-avatars.mjs",
     "test:logos": "node test/live-logos.mjs",
-    "test:dbc": "node test/live-dbc.mjs"
+    "test:dbc": "node test/live-dbc.mjs",
+    "test:dbc-size": "node test/dbc-tx-size.mjs",
+    "test:cpu": "node test/cpu-estimate.mjs"
   },
   "dependencies": {
     "@meteora-ag/dynamic-bonding-curve-sdk": "^2.0.1",

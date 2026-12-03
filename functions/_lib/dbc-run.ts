@@ -3,15 +3,20 @@
 //   2. Cobra SOLA las comisiones del partner SOLO si la wallet cobradora de la config es la wallet de pagos (cuya clave tiene el cron).
 //      Si la cobradora es la tesorería (clave que nunca tenemos), no puede firmar: el fundador cobra con un botón en Admin.
 //   3. Respaldo de graduación: si el keeper de Meteora no migró una curva completa en 10 min y DBC_AUTO_MIGRATE=1, el cron la migra
-//      (la migración no necesita permiso; la paga la wallet de pagos: ≈ rent de las posiciones).
+//      (la migración no necesita permiso; la paga la wallet de pagos: ≈ rent de las posiciones). Activo por defecto (DBC_AUTO_MIGRATE=0 lo apaga).
 //   4. Limpia lanzamientos "pendientes" abandonados (>24 h).
 import { Keypair, PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
 import type { Env } from './env';
 import type { Supabase } from './supabase';
 import { LAMPORTS_PER_SOL, payoutWalletOf, rpcWithFallback, treasuryOf } from './fees';
 import {
-  MIGRATION_GRACE_MS, buildClaimInstructions, buildMigrationTransactions, clientFor, configAddress, loadConfig, readPools, type PoolView,
+  CLAIMS_PER_TX, MIGRATION_GRACE_MS, buildClaimInstructions, buildConfigTransaction, buildMigrationTransactions, buildPartnerMetadataTransaction, clientFor, configAddress, loadConfig, readConfig,
+  readPools, verifyConfigOnChain, type PoolView,
 } from './dbc';
+import { TX_FEE_BUFFER, forwardable, hotTargetLamports } from './split';
+import { owedByReferrer, payoutConfig } from './payouts';
+import { MEMO_PROGRAM } from './fees';
+import { TransactionInstruction } from '@solana/web3.js';
 import { type LaunchRow } from './routes-dbc';
 
 const enc = encodeURIComponent;
@@ -52,12 +57,133 @@ async function notify(db: Supabase, userId: string, title: string, body: string,
 }
 
 export type DbcSummary = {
-  skipped?: string; synced: number; completed: number; graduated: number; claimedLamports: number; claims: number; migrations: number; cleaned: number; errors: string[]; claimable?: number;
+  skipped?: string; synced: number; completed: number; graduated: number; claimedLamports: number; claims: number; migrations: number; cleaned: number; errors: string[]; claimable?: number; configCreated?: string; sweptLamports?: number;
 };
 
+const hotBalance = async (env: Env, address: string) => (await rpcWithFallback<{ value: number }>(env, 'getBalance', [address, { commitment: 'confirmed' }]))?.value ?? 0;
+
+/** Lo que la wallet de pagos debe conservar: su colchón operativo + lo que debe a referidores. Todo lo demás es de la tesorería. */
+export async function keepLamports(env: Env, db: Supabase): Promise<number> {
+  const owed = (await owedByReferrer(env, db).catch(() => [])).reduce((a, o) => a + o.owedLamports, 0);
+  return Math.max(hotTargetLamports(env), payoutConfig(env).reserveLamports) + owed;
+}
+
+const setSetting = (db: Supabase, key: string, value: string) =>
+  db.rest('dbc_settings?on_conflict=key', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: [{ key, value, updated_by: 'cron', updated_at: new Date().toISOString() }] });
+const getSetting = async (db: Supabase, key: string) => (await db.rest<{ value: string }[]>(`dbc_settings?select=value&key=eq.${enc(key)}&limit=1`).catch(() => []))[0]?.value ?? null;
+const delSetting = (db: Supabase, key: string) => db.rest(`dbc_settings?key=eq.${enc(key)}`, { method: 'DELETE', prefer: 'return=minimal' }).catch(() => undefined);
+
+export type BootstrapResult = { status: 'exists' | 'created' | 'waiting' | 'skipped'; detail?: string; config?: string };
+
+/**
+ * Crea SOLA la config DBC de CLEOPAD (una vez): pagador y feeClaimer = wallet de pagos, sobrantes → tesorería. Se guarda en dbc_settings.
+ * Necesita que la wallet de pagos tenga ≈0.015 SOL (se rellena sola con las comisiones, ver planSplit). Un candado en dbc_settings evita duplicados
+ * si dos ejecuciones del cron coinciden; si una transacción queda sin confirmar, la siguiente ejecución adopta la config si llegó a crearse.
+ */
+export async function ensureConfig(env: Env, db: Supabase): Promise<BootstrapResult> {
+  if (await configAddress(env, db)) return { status: 'exists' };
+  const treasury = treasuryOf(env);
+  if (!env.PAYOUT_WALLET_SECRET || !treasury) return { status: 'skipped', detail: 'faltan PAYOUT_WALLET_SECRET o TREASURY_WALLET en el cron' };
+  const hot = hotKeypair(env);
+  const hotAddr = hot.publicKey.toBase58();
+
+  const adopt = async (address: string): Promise<boolean> => {
+    const r = await readConfig(env, address);
+    if (!r || r.view.feeClaimer !== hotAddr || r.view.leftoverReceiver !== treasury) return false;
+    await setSetting(db, 'config', address);
+    await delSetting(db, 'config_lock');
+    return true;
+  };
+
+  const lock = await getSetting(db, 'config_lock');
+  if (lock) {
+    const [ts, address] = lock.split('|');
+    if (address && (await adopt(address))) return { status: 'created', config: address, detail: 'adoptada la config de un intento anterior' };
+    if (Date.now() - Date.parse(ts) < 5 * 60_000) return { status: 'waiting', detail: 'otra ejecución está creando la config' };
+    await delSetting(db, 'config_lock');
+  }
+  const need = Math.round(Number(env.DBC_BOOTSTRAP_MIN_SOL ?? '0.015') * LAMPORTS_PER_SOL);
+  const balance = await hotBalance(env, hotAddr);
+  if (balance < need) return { status: 'waiting', detail: `la wallet de pagos tiene ${(balance / LAMPORTS_PER_SOL).toFixed(4)} SOL y necesita ${(need / LAMPORTS_PER_SOL).toFixed(3)} (se rellena sola con las comisiones)` };
+
+  const got = await db.rest<unknown[]>('dbc_settings?on_conflict=key', { method: 'POST', prefer: 'resolution=ignore-duplicates,return=representation', body: [{ key: 'config_lock', value: new Date().toISOString(), updated_by: 'cron' }] }).catch(() => []);
+  if (!got.length) return { status: 'waiting', detail: 'otra ejecución está creando la config' };
+  let config = '';
+  try {
+    const built = await buildConfigTransaction(env, { admin: hotAddr, claimer: 'payout' });
+    config = built.config;
+    await setSetting(db, 'config_lock', `${new Date().toISOString()}|${config}`);
+    const tx = Transaction.from(Buffer.from(built.transaction, 'base64'));
+    tx.partialSign(hot);
+    const signature = await simulateSendConfirm(env, tx);
+    let ok = false;
+    for (let i = 0; i < 4 && !ok; i++) { ok = await adopt(config); if (!ok) await sleep(2000); }
+    if (!ok) { await verifyConfigOnChain(env, config, hotAddr); }
+    await db.rest('dbc_claims?on_conflict=signature', { method: 'POST', prefer: 'resolution=ignore-duplicates,return=minimal', body: [{ signature, kind: 'config', pools: [], lamports: 0 }] }).catch(() => undefined);
+    return { status: 'created', config };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (!msg.startsWith('sin confirmar')) await delSetting(db, 'config_lock'); // nunca se envió: se reintenta en la próxima ejecución
+    throw new Error(`crear la config DBC: ${msg}`);
+  }
+}
+
+/** Perfil público de CLEOPAD en Meteora (nombre, web, logo), una vez, firmado por la wallet de pagos. Reintenta como mucho cada hora. */
+async function ensurePartnerMetadata(env: Env, db: Supabase, hot: Keypair): Promise<string | null> {
+  const state = await getSetting(db, 'partner_metadata');
+  if (state === 'done') return null;
+  if (state?.startsWith('tried:') && Date.now() - Date.parse(state.slice(6)) < 3600_000) return null;
+  if ((await hotBalance(env, hot.publicKey.toBase58())) < 0.02 * LAMPORTS_PER_SOL) return null;
+  await setSetting(db, 'partner_metadata', `tried:${new Date().toISOString()}`);
+  const built = await buildPartnerMetadataTransaction(env, { admin: hot.publicKey.toBase58() }, db);
+  const tx = Transaction.from(Buffer.from(built.transaction, 'base64'));
+  tx.partialSign(hot);
+  await simulateSendConfirm(env, tx);
+  await setSetting(db, 'partner_metadata', 'done');
+  return null;
+}
+
+/** Manda a la tesorería todo lo que la wallet de pagos tenga por encima de su colchón y de lo adeudado a referidores. */
+export async function sweepSurplus(env: Env, db: Supabase): Promise<{ swept: number; signature?: string }> {
+  const treasury = treasuryOf(env);
+  if (!env.PAYOUT_WALLET_SECRET || !treasury) return { swept: 0 };
+  const hot = hotKeypair(env);
+  const balance = await hotBalance(env, hot.publicKey.toBase58());
+  const keep = await keepLamports(env, db);
+  const surplus = balance - keep - TX_FEE_BUFFER;
+  const min = Math.round(Number(env.SWEEP_MIN_SOL ?? '0.01') * LAMPORTS_PER_SOL);
+  if (surplus < min) return { swept: 0 };
+  const { connection } = clientFor(env);
+  const bh = await connection.getLatestBlockhash('confirmed');
+  const tx = new Transaction();
+  tx.feePayer = hot.publicKey; tx.recentBlockhash = bh.blockhash; tx.lastValidBlockHeight = bh.lastValidBlockHeight;
+  tx.add(SystemProgram.transfer({ fromPubkey: hot.publicKey, toPubkey: new PublicKey(treasury), lamports: surplus }),
+    new TransactionInstruction({ programId: new PublicKey(MEMO_PROGRAM), keys: [], data: Buffer.from('cleopad:sweep') }));
+  tx.sign(hot);
+  const signature = await simulateSendConfirm(env, tx);
+  await db.rest('dbc_claims?on_conflict=signature', { method: 'POST', prefer: 'resolution=ignore-duplicates,return=minimal', body: [{ signature, kind: 'sweep', pools: [], lamports: surplus }] }).catch(() => undefined);
+  return { swept: surplus, signature };
+}
+
 export async function runDbc(env: Env, db: Supabase): Promise<DbcSummary> {
+  const errors: string[] = [];
+  let boot: BootstrapResult | null = null;
+  try { boot = await ensureConfig(env, db); } catch (e) { errors.push(e instanceof Error ? e.message : String(e)); }
+  let out: DbcSummary;
+  if (!(await configAddress(env, db)) && boot?.status !== 'created') {
+    out = { synced: 0, completed: 0, graduated: 0, claimedLamports: 0, claims: 0, migrations: 0, cleaned: 0, errors, skipped: `la config DBC aún no está creada${boot?.detail ? `: ${boot.detail}` : ''}` };
+  } else {
+    out = await runDbcLaunches(env, db);
+    out.errors.push(...errors);
+    if (boot?.status === 'created') out.configCreated = boot.config;
+    try { if (env.PAYOUT_WALLET_SECRET && boot?.status === 'exists') await ensurePartnerMetadata(env, db, hotKeypair(env)); } catch (e) { out.errors.push(`perfil de socio: ${e instanceof Error ? e.message : e}`); }
+  }
+  try { const sw = await sweepSurplus(env, db); if (sw.swept) out.sweptLamports = sw.swept; } catch (e) { out.errors.push(`barrido a tesorería: ${e instanceof Error ? e.message : e}`); }
+  return out;
+}
+
+async function runDbcLaunches(env: Env, db: Supabase): Promise<DbcSummary> {
   const out: DbcSummary = { synced: 0, completed: 0, graduated: 0, claimedLamports: 0, claims: 0, migrations: 0, cleaned: 0, errors: [] };
-  if (!(await configAddress(env, db))) return { ...out, skipped: 'la config DBC aún no está creada' };
   const cfg = await loadConfig(env, db);
 
   // 4) limpieza
@@ -91,25 +217,34 @@ export async function runDbc(env: Env, db: Supabase): Promise<DbcSummary> {
     try {
       const hot = hotKeypair(env);
       const minLamports = Math.round(Number(env.DBC_AUTO_CLAIM_MIN_SOL ?? '0.02') * LAMPORTS_PER_SOL);
+      const keep = await keepLamports(env, db);
       const claimable = [...views.values()].filter((v) => v.partnerUnclaimedLamports > 0).sort((x, y) => y.partnerUnclaimedLamports - x.partnerUnclaimedLamports);
       const total = claimable.reduce((x, v) => x + v.partnerUnclaimedLamports, 0);
       if (total >= minLamports) {
         const { connection } = clientFor(env);
-        for (let i = 0; i < claimable.length && i < 9; i += 3) {
-          const group = claimable.slice(i, i + 3);
+        // Máx. 2 pools por transacción (3 no caben en 1232 bytes) y hasta 8 pools por ejecución; si un grupo no cupiera, se parte en transacciones de 1.
+        const sendGroup = async (group: PoolView[]): Promise<boolean> => {
           const { ixs, tradingLamports } = await buildClaimInstructions(env, { feeClaimer: hot.publicKey.toBase58(), trading: group });
-          if (!ixs.length) continue;
+          if (!ixs.length) return true;
           const tx = new Transaction();
           const bh = await connection.getLatestBlockhash('confirmed');
           tx.feePayer = hot.publicKey; tx.recentBlockhash = bh.blockhash; tx.lastValidBlockHeight = bh.lastValidBlockHeight;
-          tx.add(...ixs, SystemProgram.transfer({ fromPubkey: hot.publicKey, toPubkey: new PublicKey(treasury), lamports: tradingLamports })); // lo cobrado va directo a la tesorería
+          // Lo cobrado va directo a la tesorería, salvo lo necesario para mantener el colchón de la wallet de pagos y lo adeudado a referidores.
+          const send = forwardable(await hotBalance(env, hot.publicKey.toBase58()), tradingLamports, keep);
+          tx.add(...ixs); if (send > 0) tx.add(SystemProgram.transfer({ fromPubkey: hot.publicKey, toPubkey: new PublicKey(treasury), lamports: send }));
           tx.sign(hot);
+          try { tx.serialize(); } catch (e) {
+            if (group.length > 1 && /too large/i.test(String(e))) { for (const g of group) if (!(await sendGroup([g]))) return false; return true; }
+            throw e;
+          }
           try {
             const signature = await simulateSendConfirm(env, tx);
             await db.rest('dbc_claims?on_conflict=signature', { method: 'POST', prefer: 'resolution=ignore-duplicates,return=minimal', body: [{ signature, kind: 'auto', pools: group.map((g) => g.pool), lamports: tradingLamports }] });
             out.claimedLamports += tradingLamports; out.claims++;
-          } catch (e) { out.errors.push(`cobro: ${e instanceof Error ? e.message : e}`); break; }
-        }
+            return true;
+          } catch (e) { out.errors.push(`cobro: ${e instanceof Error ? e.message : e}`); return false; }
+        };
+        for (let i = 0; i < claimable.length && i < 8; i += CLAIMS_PER_TX) { if (!(await sendGroup(claimable.slice(i, i + CLAIMS_PER_TX)))) break; }
       }
       // tarifa de creación on-chain (una vez por pool): 90 % para el partner
       if (cfg.poolCreationFeeLamports > 0) {
@@ -120,7 +255,9 @@ export async function runDbc(env: Env, db: Supabase): Promise<DbcSummary> {
           const tx = new Transaction();
           const bh = await connection.getLatestBlockhash('confirmed');
           tx.feePayer = hot.publicKey; tx.recentBlockhash = bh.blockhash; tx.lastValidBlockHeight = bh.lastValidBlockHeight;
-          tx.add(...ixs, SystemProgram.transfer({ fromPubkey: hot.publicKey, toPubkey: new PublicKey(treasury), lamports: Math.floor(cfg.poolCreationFeeLamports * 0.9) * pending.length }));
+          const creationTotal = Math.floor(cfg.poolCreationFeeLamports * 0.9) * pending.length;
+          const sendCreation = forwardable(await hotBalance(env, hot.publicKey.toBase58()), creationTotal, await keepLamports(env, db));
+          tx.add(...ixs); if (sendCreation > 0) tx.add(SystemProgram.transfer({ fromPubkey: hot.publicKey, toPubkey: new PublicKey(treasury), lamports: sendCreation }));
           tx.sign(hot);
           try {
             const signature = await simulateSendConfirm(env, tx);
@@ -134,7 +271,7 @@ export async function runDbc(env: Env, db: Supabase): Promise<DbcSummary> {
   }
 
   // 3) respaldo de graduación
-  if (env.DBC_AUTO_MIGRATE === '1' && env.PAYOUT_WALLET_SECRET) {
+  if (env.DBC_AUTO_MIGRATE !== '0' && env.PAYOUT_WALLET_SECRET) {
     const stuck = touched.filter((r) => r.curve_complete && !r.migrated && r.completed_at && Date.now() - Date.parse(r.completed_at) > MIGRATION_GRACE_MS
       && (!(r as unknown as { migration_attempted_at?: string | null }).migration_attempted_at || Date.now() - Date.parse((r as unknown as { migration_attempted_at: string }).migration_attempted_at) > 30 * 60_000)).slice(0, 1);
     for (const r of stuck) {

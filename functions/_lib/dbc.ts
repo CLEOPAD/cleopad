@@ -88,17 +88,23 @@ const pk = (a: string) => { try { return new PublicKey(a); } catch { throw new H
 const solToLamports = (sol: number) => Math.round(sol * LAMPORTS_PER_SOL);
 
 // ───────── Config guardada (env DBC_CONFIG manda; si no, la tabla dbc_settings) ─────────
+class NoConfig extends Error {}
 export async function configAddress(env: Env, db: Supabase | null): Promise<string | null> {
   const fromEnv = env.DBC_CONFIG?.trim();
   if (fromEnv) return fromEnv;
   if (!db) return null;
-  return cached('dbc:config-address', 30, async () => {
-    try { return (await db.rest<{ value: string }[]>('dbc_settings?select=value&key=eq.config&limit=1'))[0]?.value ?? null; } catch { return null; }
-  });
+  // Solo se cachea cuando existe: así, apenas el cron crea la config, "Lanzar" se activa sin esperar a que caduque una caché negativa.
+  try {
+    return await cached('dbc:config-address', 30, async () => {
+      const v = (await db.rest<{ value: string }[]>('dbc_settings?select=value&key=eq.config&limit=1'))[0]?.value;
+      if (!v) throw new NoConfig();
+      return v;
+    });
+  } catch { return null; }
 }
 export async function requireConfig(env: Env, db: Supabase | null): Promise<string> {
   const c = await configAddress(env, db);
-  if (!c) throw new HttpError(503, 'Los lanzamientos todavía no están activados: el fundador debe crear la config de CLEOPAD (Admin → Lanzamientos).');
+  if (!c) throw new HttpError(503, 'Estamos activando los lanzamientos (se configuran solos en unos minutos). Vuelve a intentarlo en un rato.');
   return c;
 }
 
@@ -348,6 +354,8 @@ export async function buildDbcSwapTransaction(env: Env, db: Supabase | null, p: 
 
 // ───────── Cobrar comisiones del partner (las firma la feeClaimer) ─────────
 const U64_MAX = new BN('18446744073709551615');
+/** Cobros de comisión de trading por transacción: más de 2 pools no caben en 1232 bytes (medido: 3 pools = 1474 B). */
+export const CLAIMS_PER_TX = 2;
 
 /** Instrucciones para cobrar comisiones de trading (SOL, sin envolver) y/o, una sola vez por pool, la tarifa de creación (90 % para CLEOPAD). */
 export async function buildClaimInstructions(env: Env, p: { feeClaimer: string; trading?: PoolView[]; creation?: string[] }) {
@@ -371,15 +379,15 @@ export type ClaimTx = { kind: 'trading' | 'creation'; transaction: string; pools
 /** Transacciones de cobro agrupadas (pocas por transacción para no pasar 1232 bytes). Trading y creación van separadas: si una ya se cobró, no tumba a la otra. */
 export async function buildClaimTransactions(env: Env, p: { feeClaimer: string; trading: PoolView[]; creation: string[]; perTx?: number }): Promise<ClaimTx[]> {
   const { connection } = clientFor(env);
-  const perTx = p.perTx ?? 3;
+  const perTx = p.perTx ?? CLAIMS_PER_TX; // medido en mainnet: 1 pool = 850 B, 2 = 1162 B, 3 = 1474 B (> 1232: no cabe)
   const out: ClaimTx[] = [];
   for (let i = 0; i < p.trading.length; i += perTx) {
     const group = p.trading.slice(i, i + perTx);
     const { ixs, tradingLamports } = await buildClaimInstructions(env, { feeClaimer: p.feeClaimer, trading: group });
     if (ixs.length) out.push({ kind: 'trading', transaction: (await assemble(connection, pk(p.feeClaimer), ixs, [], { units: 300_000 })).transaction, pools: group.map((g) => g.pool), lamports: tradingLamports });
   }
-  for (let i = 0; i < p.creation.length; i += perTx * 2) {
-    const group = p.creation.slice(i, i + perTx * 2);
+  for (let i = 0; i < p.creation.length; i += 6) {
+    const group = p.creation.slice(i, i + 6); // la tarifa de creación pesa poco: 6 pools = 576 B
     const { ixs } = await buildClaimInstructions(env, { feeClaimer: p.feeClaimer, creation: group });
     if (ixs.length) out.push({ kind: 'creation', transaction: (await assemble(connection, pk(p.feeClaimer), ixs, [], { units: 200_000 })).transaction, pools: group, lamports: 0 });
   }
@@ -390,7 +398,7 @@ export async function buildClaimTransactions(env: Env, p: { feeClaimer: string; 
 export async function buildCreatorClaimTransactions(env: Env, p: { creator: string; pools: PoolView[]; perTx?: number }) {
   const { client, connection } = clientFor(env);
   const creator = pk(p.creator);
-  const perTx = p.perTx ?? 3;
+  const perTx = p.perTx ?? CLAIMS_PER_TX;
   const todo = p.pools.filter((v) => v.creatorUnclaimedLamports > 0 && v.creator === p.creator);
   const out: { transaction: string; pools: string[]; lamports: number }[] = [];
   for (let i = 0; i < todo.length; i += perTx) {
@@ -411,3 +419,15 @@ export async function buildMigrationTransactions(env: Env, p: { payer: string; p
 }
 
 export { DYNAMIC_BONDING_CURVE_PROGRAM_ID } from '@meteora-ag/dynamic-bonding-curve-sdk';
+
+/** Mints lanzados en CLEOPAD (caché 60 s, compartida por la insignia, el feed y los logos). */
+export const launchedMintRows = async (db: Supabase) => {
+  // Un resultado vacío no se cachea: así la primera moneda lanzada aparece al instante (y no 60 s después).
+  try {
+    return await cached('dbc:mints', 60, async () => {
+      const rows = await db.rest<{ mint: string; migrated: boolean }[]>('dbc_launches?select=mint,migrated&status=eq.live&order=created_at.desc&limit=2000');
+      if (!rows.length) throw new NoConfig();
+      return rows;
+    });
+  } catch { return []; }
+};

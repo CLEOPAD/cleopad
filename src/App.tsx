@@ -74,6 +74,7 @@ import { PayDialog, type PayRequest } from '@/components/pay-dialog';
 import { TokenSheet } from '@/components/token-sheet';
 import { AdminPanel } from '@/components/admin-panel';
 import { LaunchpadPage, LaunchFeedView } from '@/components/launchpad';
+import { LegalFooter } from '@/components/legal';
 import { request } from '@/lib/api';
 import { useLaunchedMints, type LaunchToken } from '@/lib/api-dbc';
 import { Avatar, AvatarPicker, Logo } from '@/components/brand';
@@ -798,7 +799,7 @@ function AppShell() {
     notify,
   };
 
-  return <AppProvider value={ctx}><ReferralCapture /><Onboarding /><div className="min-h-[100dvh] bg-[#0d0d0f]"><Header setTab={setTab} notify={notify} /><main className="scrollbar-hide mx-auto w-full max-w-[480px] px-4 pb-28 pt-[92px]">{page}</main><BottomNav tab={tab} setTab={setTab} /><TokenSheet token={sheetToken} onClose={() => setSheetToken(null)} /><PayDialog request={payRequest} onClose={() => setPayRequest(null)} />{notice && <div className="fixed bottom-24 left-1/2 z-50 flex max-w-[90vw] -translate-x-1/2 items-center gap-2 rounded-full border border-lime-300/20 bg-zinc-900 px-4 py-2.5 text-xs font-semibold text-zinc-100 shadow-xl" role="status" data-testid="status-notification"><Check size={14} className="shrink-0 text-lime-300" />{notice}</div>}</div></AppProvider>;
+  return <AppProvider value={ctx}><ReferralCapture /><Onboarding /><div className="min-h-[100dvh] bg-[#0d0d0f]"><Header setTab={setTab} notify={notify} /><main className="scrollbar-hide mx-auto w-full max-w-[480px] px-4 pb-28 pt-[92px]">{page}<LegalFooter /></main><BottomNav tab={tab} setTab={setTab} /><TokenSheet token={sheetToken} onClose={() => setSheetToken(null)} /><PayDialog request={payRequest} onClose={() => setPayRequest(null)} />{notice && <div className="fixed bottom-24 left-1/2 z-50 flex max-w-[90vw] -translate-x-1/2 items-center gap-2 rounded-full border border-lime-300/20 bg-zinc-900 px-4 py-2.5 text-xs font-semibold text-zinc-100 shadow-xl" role="status" data-testid="status-notification"><Check size={14} className="shrink-0 text-lime-300" />{notice}</div>}</div></AppProvider>;
 }
 
 function Router() {

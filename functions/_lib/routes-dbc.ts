@@ -5,11 +5,12 @@ import { Supabase } from './supabase';
 import { cached } from './cache';
 import { json, readJson, sha, str } from './http';
 import { privyLinkedWallets, isAdminUser } from './admin';
+import { staffOf } from './roles';
 import { LAMPORTS_PER_SOL, SIGNATURE_RE, payoutWalletOf, requireTreasury, rpcWithFallback, treasuryOf, verifyFeeTransaction } from './fees';
 import { SOL_MINT, referralShareBps, swapFeeBps, usdPrices } from './jupiter';
 import {
   buildClaimTransactions, buildConfigTransaction, buildCreatorClaimTransactions, buildLaunchTransaction, buildPartnerMetadataTransaction, claimerAddress,
-  configAddress, curveSettings, launchFeeLamports, launchMemo, loadConfig, maxDevBuyLamports, poolOfMint, readPools, siteUrl, verifyConfigOnChain,
+  configAddress, curveSettings, launchedMintRows, launchFeeLamports, launchMemo, loadConfig, maxDevBuyLamports, poolOfMint, readPools, siteUrl, verifyConfigOnChain,
   type ClaimerChoice, type ConfigView, type PoolView,
 } from './dbc';
 
@@ -20,18 +21,18 @@ const MAX_IMAGE_BYTES = 900_000;
 export type LaunchRow = {
   id: number; user_id: string; wallet: string; mint: string; pool: string; config: string; name: string; symbol: string; description: string | null;
   image_url: string | null; metadata_uri: string; twitter: string | null; telegram: string | null; website: string | null; dev_buy_lamports: number | string;
-  status: 'pending' | 'live' | 'failed'; created_at: string; confirmed_at: string | null; creation_fee_claimed: boolean;
+  status: 'pending' | 'live' | 'failed'; created_at: string; confirmed_at: string | null; creation_fee_claimed: boolean; image_hidden?: boolean;
   quote_reserve_lamports: number | string; threshold_lamports: number | string; curve_complete: boolean; migrated: boolean; completed_at: string | null; migrated_at: string | null;
   price_sol: number | string | null; market_cap_sol: number | string | null; partner_unclaimed_lamports: number | string; creator_unclaimed_lamports: number | string;
 };
-const COLUMNS = 'id,user_id,wallet,mint,pool,config,name,symbol,description,image_url,metadata_uri,twitter,telegram,website,dev_buy_lamports,status,created_at,confirmed_at,creation_fee_claimed,quote_reserve_lamports,threshold_lamports,curve_complete,migrated,completed_at,migrated_at,price_sol,market_cap_sol,partner_unclaimed_lamports,creator_unclaimed_lamports';
+const COLUMNS = 'id,user_id,wallet,mint,pool,config,name,symbol,description,image_url,metadata_uri,twitter,telegram,website,dev_buy_lamports,status,created_at,confirmed_at,creation_fee_claimed,image_hidden,quote_reserve_lamports,threshold_lamports,curve_complete,migrated,completed_at,migrated_at,price_sol,market_cap_sol,partner_unclaimed_lamports,creator_unclaimed_lamports';
 
 const n = (v: unknown) => Number(v ?? 0);
 const solOf = (l: number) => l / LAMPORTS_PER_SOL;
 
 export type LaunchInfo = {
   pool: string; progress: number; migrated: boolean; curveComplete: boolean; creator: string; quoteReserveSol: number; thresholdSol: number; priceSol: number; marketCapSol: number;
-  description: string | null; twitter: string | null; telegram: string | null; website: string | null; createdAt: string; mine?: boolean;
+  description: string | null; twitter: string | null; telegram: string | null; website: string | null; createdAt: string; mine?: boolean; imageHidden?: boolean;
 };
 
 /** Una fila + (si hay) el estado on-chain en vivo → ficha compatible con las listas de tokens de la app + datos de la curva. */
@@ -45,10 +46,10 @@ export function launchItem(row: LaunchRow, view: PoolView | undefined, solUsd: n
   const progress = migrated ? 1 : Math.min(1, threshold > 0 ? reserve / threshold : 0);
   return {
     address: row.mint, pairAddress: migrated ? '' : row.pool, name: row.name, symbol: row.symbol, priceUsd: priceSol * solUsd, change24h: 0, volume24h: 0,
-    liquidityUsd: solOf(reserve) * solUsd, marketCap: mcapSol * solUsd || null, imageUrl: row.image_url, pairCreatedAt: Date.parse(row.created_at),
+    liquidityUsd: solOf(reserve) * solUsd, marketCap: mcapSol * solUsd || null, imageUrl: row.image_hidden ? null : row.image_url, pairCreatedAt: Date.parse(row.created_at),
     launchpad: {
       pool: row.pool, progress, migrated, curveComplete: complete, creator: row.wallet, quoteReserveSol: solOf(reserve), thresholdSol: solOf(threshold), priceSol, marketCapSol: mcapSol,
-      description: row.description, twitter: row.twitter, telegram: row.telegram, website: row.website, createdAt: row.created_at,
+      description: row.description, twitter: row.twitter, telegram: row.telegram, website: row.website, createdAt: row.created_at, imageHidden: Boolean(row.image_hidden),
     } satisfies LaunchInfo,
   };
 }
@@ -196,6 +197,31 @@ async function txOk(env: Env, signature: string): Promise<{ signer: string | nul
   return { signer: keys.find((k) => k.signer)?.pubkey ?? null };
 }
 
+
+const STORAGE_MARK = '/storage/v1/object/public/launch-assets/';
+const MIME_OF_EXT: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+/** Reescribe el JSON de metadatos (misma URL, la que está guardada on-chain) para que wallets y exploradores vean la imagen y los textos nuevos. No crítico. */
+async function rewriteMetadata(env: Env, db: Supabase, row: LaunchRow, patch: { description?: string | null; twitter?: string | null; telegram?: string | null; website?: string | null; image_url?: string | null }, hidden: boolean) {
+  const i = row.metadata_uri.indexOf(STORAGE_MARK);
+  if (i < 0) return false;
+  const path = row.metadata_uri.slice(i + STORAGE_MARK.length);
+  const merged = { ...row, ...patch };
+  const imageUrl = hidden || !merged.image_url ? `${siteUrl(env)}/pwa-512.png` : merged.image_url;
+  const ext = (imageUrl.split('?')[0].split('.').pop() ?? 'png').toLowerCase();
+  const meta = metadataJson(env, { name: row.name, symbol: row.symbol, description: merged.description ?? '', twitter: merged.twitter, telegram: merged.telegram, website: merged.website }, imageUrl, MIME_OF_EXT[ext] ?? 'image/png');
+  try { await db.uploadObject('launch-assets', path, new TextEncoder().encode(JSON.stringify(meta)), 'application/json', true); return true; } catch (e) { console.error('rewriteMetadata', e instanceof Error ? e.message : e); return false; }
+}
+
+/** Estado del auto-arranque (lo ve el fundador): ¿cuánto tiene la wallet de pagos y cuánto necesita para crear sola la config? */
+async function bootstrapStatus(env: Env, db: Supabase, enabled: boolean) {
+  const hot = payoutWalletOf(env);
+  const needSol = Number(env.DBC_BOOTSTRAP_MIN_SOL ?? '0.015') || 0.015;
+  let balanceSol: number | null = null;
+  if (hot && !enabled) { try { balanceSol = ((await rpcWithFallback<{ value: number }>(env, 'getBalance', [hot, { commitment: 'confirmed' }]))?.value ?? 0) / LAMPORTS_PER_SOL; } catch { balanceSol = null; } }
+  const lock = await db.rest<{ value: string }[]>('dbc_settings?select=value&key=eq.config_lock&limit=1').then((r) => r[0]?.value ?? null).catch(() => null);
+  return { auto: Boolean(hot), needSol, balanceSol, creating: Boolean(lock), payoutWallet: hot };
+}
+
 export async function routeDbc(request: Request, env: Env, segments: string[]): Promise<Response | null> {
   const method = request.method;
   const [a, b, c] = segments;
@@ -216,7 +242,7 @@ export async function routeDbc(request: Request, env: Env, segments: string[]): 
   if (a === 'dbc' && b === 'mints' && method === 'GET') {
     if (!hasDb) return json([]);
     const db = new Supabase(env);
-    const rows = await cached('dbc:mints', 60, () => db.rest<{ mint: string; migrated: boolean }[]>('dbc_launches?select=mint,migrated&status=eq.live&order=created_at.desc&limit=2000').catch(() => []));
+    const rows = await launchedMintRows(db);
     return json(rows.map((r) => r.mint), 200, { 'cache-control': 'public, max-age=60' });
   }
   if (a === 'dbc' && b === 'token' && c && B58.test(c) && method === 'GET') {
@@ -260,6 +286,51 @@ export async function routeDbc(request: Request, env: Env, segments: string[]): 
       body: { user_id: userId, wallet, mint: built.mint, pool: built.pool, config: built.config, name: token.name, symbol: token.symbol, description: token.description || null, image_url: imageUrl, metadata_uri: metadataUri, twitter: token.twitter, telegram: token.telegram, website: token.website, dev_buy_lamports: devBuyLamports },
     });
     return json({ transaction: built.transaction, mint: built.mint, pool: built.pool, metadataUri, imageUrl, costs: built.costs, lastValidBlockHeight: built.lastValidBlockHeight }, 200, { 'cache-control': 'no-store' });
+  }
+
+
+  // El creador edita su moneda: imagen, descripción y redes (nombre y símbolo son inmutables on-chain). El logo se sirve por /api/logo con prioridad sobre cualquier otra fuente.
+  if (a === 'dbc' && b === 'update' && method === 'POST') {
+    const userId = await verifyPrivyUser(request, env, true);
+    const db = new Supabase(env);
+    const body = await readJson(request);
+    const mint = str(body.mint, 'mint', { min: 1, max: 64 });
+    if (!B58.test(mint)) throw new HttpError(400, 'Moneda no válida.');
+    const row = (await db.rest<LaunchRow[]>(`dbc_launches?select=${COLUMNS},edited_at&mint=eq.${enc(mint)}&user_id=eq.${enc(userId)}&status=eq.live&limit=1`))[0] as (LaunchRow & { edited_at?: string | null }) | undefined;
+    if (!row) throw new HttpError(404, 'No encontramos esa moneda en tu cuenta.');
+    if (row.edited_at && Date.now() - Date.parse(row.edited_at) < 20_000) throw new HttpError(429, 'Espera unos segundos antes de volver a editar.');
+    const patch: Record<string, unknown> = {};
+    if (body.description !== undefined) patch.description = clean(body.description, 'descripción', 600) || null;
+    if (body.twitter !== undefined) patch.twitter = link(body.twitter, 'X / Twitter', 'x');
+    if (body.telegram !== undefined) patch.telegram = link(body.telegram, 'Telegram', 'telegram');
+    if (body.website !== undefined) patch.website = link(body.website, 'web', 'web');
+    if (body.image !== undefined && body.image !== null && body.image !== '') {
+      const image = decodeImage(body.image);
+      patch.image_url = await db.uploadObject('launch-assets', `${await sha(userId)}/${crypto.randomUUID()}.${image.ext}`, image.bytes, image.type);
+    }
+    if (!Object.keys(patch).length) throw new HttpError(400, 'No hay nada que cambiar.');
+    patch.edited_at = new Date().toISOString();
+    await db.rest(`dbc_launches?id=eq.${row.id}`, { method: 'PATCH', prefer: 'return=minimal', body: patch });
+    const metadataUpdated = await rewriteMetadata(env, db, row, patch as never, Boolean(row.image_hidden));
+    const fresh = (await db.rest<LaunchRow[]>(`dbc_launches?select=${COLUMNS}&id=eq.${row.id}&limit=1`))[0];
+    return json({ ...launchItem(fresh, undefined, await solUsdPrice(env)), metadataUpdated, imageHidden: Boolean(fresh.image_hidden) }, 200, { 'cache-control': 'no-store' });
+  }
+
+  // Moderación básica: un admin o moderador oculta (o vuelve a mostrar) la imagen de una moneda lanzada. La app deja de mostrarla en todas partes (iniciales de color) y los metadatos pasan al logo de CLEOPAD.
+  if (a === 'dbc' && b === 'image' && c === 'hide' && method === 'POST') {
+    const userId = await verifyPrivyUser(request, env, true);
+    const db = new Supabase(env);
+    const staff = await staffOf(env, db, userId, request);
+    if (!staff.permissions.includes('verify')) throw new HttpError(403, 'Solo el fundador o un moderador puede ocultar imágenes.');
+    const body = await readJson(request);
+    const mint = str(body.mint, 'mint', { min: 1, max: 64 });
+    if (!B58.test(mint)) throw new HttpError(400, 'Moneda no válida.');
+    const hidden = body.hidden !== false;
+    const row = (await db.rest<LaunchRow[]>(`dbc_launches?select=${COLUMNS}&mint=eq.${enc(mint)}&limit=1`))[0];
+    if (!row) throw new HttpError(404, 'Esa moneda no se lanzó en CLEOPAD.');
+    await db.rest(`dbc_launches?id=eq.${row.id}`, { method: 'PATCH', prefer: 'return=minimal', body: { image_hidden: hidden, image_hidden_by: hidden ? userId : null, image_hidden_at: hidden ? new Date().toISOString() : null } });
+    await rewriteMetadata(env, db, row, {}, hidden);
+    return json({ ok: true, mint, hidden });
   }
 
   if (a === 'dbc' && b === 'confirm' && method === 'POST') {
@@ -328,7 +399,8 @@ export async function routeDbc(request: Request, env: Env, segments: string[]): 
         ...pub, treasury: treasuryOf(env), payoutWallet: payoutWalletOf(env), curveSettings: curveSettings(env),
         launches: rows.length, graduated: rows.filter((r) => views.get(r.pool)?.migrated ?? r.migrated).length,
         claimableTradingSol: solOf(claimable), claimableCreationSol: pub.enabled ? solOf(Math.floor(cfgFee * 0.9) * creationUnclaimed) : 0, creationUnclaimed,
-        autoClaim: pub.claimMode === 'payout', autoMigrate: env.DBC_AUTO_MIGRATE === '1',
+        autoClaim: pub.claimMode === 'payout', autoMigrate: env.DBC_AUTO_MIGRATE !== '0',
+        bootstrap: await bootstrapStatus(env, db, pub.enabled),
       }, 200, { 'cache-control': 'no-store' });
     }
 
@@ -340,13 +412,13 @@ export async function routeDbc(request: Request, env: Env, segments: string[]): 
       const linked = await privyLinkedWallets(adminId, env);
       if (linked.length > 0 && !linked.includes(wallet)) throw new HttpError(403, 'Esa wallet no pertenece a tu cuenta de Privy.');
       if ((await configAddress(env, db)) && body.force !== true) throw new HttpError(409, 'Ya existe una config de CLEOPAD. Crear otra dejaría las monedas actuales en la config vieja.');
-      const claimer: ClaimerChoice = body.claimer === 'payout' ? 'payout' : 'treasury';
+      const claimer: ClaimerChoice = body.claimer === 'treasury' ? 'treasury' : 'payout';
       return json(await buildConfigTransaction(env, { admin: wallet, claimer }), 200, { 'cache-control': 'no-store' });
     }
     if (c === 'config' && segments[3] === 'confirm' && method === 'POST') {
       const body = await readJson(request);
       const config = str(body.config, 'config', { min: 32, max: 44 });
-      const claimer: ClaimerChoice = body.claimer === 'payout' ? 'payout' : 'treasury';
+      const claimer: ClaimerChoice = body.claimer === 'treasury' ? 'treasury' : 'payout';
       if (!B58.test(config)) throw new HttpError(400, 'Dirección de config no válida.');
       if ((await configAddress(env, db)) && body.force !== true) throw new HttpError(409, 'Ya existe una config de CLEOPAD.');
       const view = await verifyConfigOnChain(env, config, claimerAddress(env, claimer));

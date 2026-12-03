@@ -5,7 +5,7 @@ import { useMutation, useQuery, type UseQueryOptions } from '@tanstack/react-que
 /** Datos de la curva de una moneda lanzada en CLEOPAD (Meteora DBC). */
 export type LaunchInfo = {
   pool: string; progress: number; migrated: boolean; curveComplete: boolean; creator: string; quoteReserveSol: number; thresholdSol: number; priceSol: number; marketCapSol: number;
-  description: string | null; twitter: string | null; telegram: string | null; website: string | null; createdAt: string;
+  description: string | null; twitter: string | null; telegram: string | null; website: string | null; createdAt: string; imageHidden?: boolean;
 };
 
 export type MarketToken = {

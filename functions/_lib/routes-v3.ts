@@ -50,9 +50,10 @@ export async function routeV3(request: Request, env: Env, segments: string[]): P
   // ---- Logo de un token: redirige a la imagen (DexScreener → Jupiter → GeckoTerminal → lista de Solana); 404 si no hay ----
   if (a === 'logo' && b && method === 'GET') {
     if (!B58.test(b)) throw new HttpError(400, 'Token no válido.');
-    const { url } = await resolveLogo(env, b);
-    if (!url) return new Response(null, { status: 404, headers: { 'cache-control': 'public, max-age=900' } });
-    return new Response(null, { status: 302, headers: { location: url, 'cache-control': 'public, max-age=86400, stale-while-revalidate=604800', 'referrer-policy': 'no-referrer' } });
+    const { url, source } = await resolveLogo(env, b);
+    const own = source === 'cleopad' || source === 'hidden'; // monedas lanzadas aquí: el creador/moderador puede cambiarla, caché corta
+    if (!url) return new Response(null, { status: 404, headers: { 'cache-control': `public, max-age=${own ? 60 : 900}` } });
+    return new Response(null, { status: 302, headers: { location: url, 'cache-control': own ? 'public, max-age=120' : 'public, max-age=86400, stale-while-revalidate=604800', 'referrer-policy': 'no-referrer' } });
   }
   if (a === 'logos' && !b && method === 'GET') {
     const mints = [...new Set((new URL(request.url).searchParams.get('mints') ?? '').split(',').map((m) => m.trim()).filter(Boolean))];

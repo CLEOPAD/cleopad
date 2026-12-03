@@ -18,6 +18,7 @@ export type ClaimTxs = { transactions: { kind?: 'trading' | 'creation'; transact
 export type AdminLaunchInfo = LaunchConfig & {
   treasury: string | null; payoutWallet: string | null; launches: number; graduated: number; claimableTradingSol: number; claimableCreationSol: number; creationUnclaimed: number;
   autoClaim: boolean; autoMigrate: boolean;
+  bootstrap: { auto: boolean; needSol: number; balanceSol: number | null; creating: boolean; payoutWallet: string | null };
 };
 
 const post = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body) });
@@ -38,3 +39,7 @@ export const adminBuildClaim = () => request<ClaimTxs>('/admin/dbc/claim/build',
 export const adminConfirmClaim = (body: { signature: string; kind: 'trading' | 'creation'; pools: string[]; lamports: number }) => request<{ ok: true }>('/admin/dbc/claim/confirm', post(body), 'required');
 
 export const fmtMc = (sol: number, solUsd: number) => (solUsd > 0 ? `$${new Intl.NumberFormat('es', { notation: 'compact', maximumFractionDigits: 1 }).format(sol * solUsd)}` : `${sol.toLocaleString('es', { maximumFractionDigits: 1 })} SOL`);
+
+export type UpdateLaunchBody = { mint: string; description?: string; twitter?: string; telegram?: string; website?: string; image?: string };
+export const updateLaunch = (body: UpdateLaunchBody) => request<LaunchToken & { metadataUpdated: boolean; imageHidden: boolean }>('/dbc/update', post(body), 'required');
+export const hideLaunchImage = (mint: string, hidden: boolean) => request<{ ok: true; mint: string; hidden: boolean }>('/dbc/image/hide', post({ mint, hidden }), 'required');

@@ -60,10 +60,12 @@ export function TokenLogo({ mint, symbol, src, size = 40, verified, launched, cl
   const isVerified = verified ?? (mint ? verifiedTokens.has(mint) : false);
   const stages = useMemo(() => {
     const list: string[] = [];
-    if (src && /^(https:|data:image\/)/.test(src) && !fails()[`s:${src}`]) list.push(src);
+    // Monedas lanzadas en CLEOPAD: solo /api/logo (la imagen del creador, editable, o ninguna si un moderador la ocultó); nunca una copia vieja.
+    const own = Boolean(mint && (launched ?? launchedTokens.has(mint)));
+    if (!own && src && /^(https:|data:image\/)/.test(src) && !fails()[`s:${src}`]) list.push(src);
     if (mint && MINT_RE.test(mint) && !fails()[`m:${mint}`]) list.push(`/api/logo/${mint}`);
     return list;
-  }, [src, mint]);
+  }, [src, mint, launched, launchedTokens]);
   const [i, setI] = useState(0);
   useEffect(() => { setI(0); }, [stages.join('|')]);
   const current = stages[i];

@@ -12,6 +12,7 @@ const sign = (sub, { aud = APP, iss = 'privy.io', exp = '1h', ...claims } = {}) 
   new SignJWT(claims).setProtectedHeader({ alg: 'ES256', kid: 'k1' }).setSubject(sub).setIssuer(iss).setAudience(aud).setIssuedAt().setExpirationTime(exp).sign(privateKey);
 
 import { createHash, randomBytes } from 'node:crypto';
+import { runSecuritySuite } from './e2e-security.mjs';
 import { runDbcSuite } from './e2e-dbc.mjs';
 
 const TABLES = {
@@ -33,7 +34,7 @@ const TABLES = {
   cron_runs: { unique: ['task'] },
   staff_roles: { unique: ['user_id'] },
   token_logos: { unique: ['mint'] },
-  dbc_launches: { id: true, unique: ['mint'], defaults: { status: 'pending', creation_fee_claimed: false, curve_complete: false, migrated: false, quote_reserve_lamports: 0, threshold_lamports: 0, partner_unclaimed_lamports: 0, creator_unclaimed_lamports: 0, completed_at: null, migrated_at: null, migration_attempted_at: null, confirmed_at: null, price_sol: null, market_cap_sol: null } },
+  dbc_launches: { id: true, unique: ['mint'], defaults: { status: 'pending', creation_fee_claimed: false, curve_complete: false, migrated: false, quote_reserve_lamports: 0, threshold_lamports: 0, partner_unclaimed_lamports: 0, creator_unclaimed_lamports: 0, completed_at: null, migrated_at: null, migration_attempted_at: null, confirmed_at: null, price_sol: null, market_cap_sol: null, image_hidden: false, edited_at: null } },
   dbc_settings: { unique: ['key'] },
   dbc_claims: { id: true, unique: ['signature'] },
   push_subscriptions: { unique: ['endpoint'] },
@@ -118,6 +119,7 @@ const mock = http.createServer(async (req, res) => {
     if (method === 'sendTransaction') {
       if (RPC.sendMode === 'error') return send(200, { jsonrpc: '2.0', id: rid, error: { message: 'simulación fallida (prueba)' } });
       SENT.push(params[0]);
+      RPC.onSend?.(params[0]);
       const sig = getBase58Decoder().decode(getTransactionDecoder().decode(Buffer.from(params[0], 'base64')).signatures[RPC.hotAddress]);
       if (RPC.sendMode === 'confirm') RPC.confirmed.add(sig);
       return send(200, { jsonrpc: '2.0', id: rid, result: sig });
@@ -519,7 +521,7 @@ const CRON = process.env.BASE_CRON; const HOT = process.env.HOT_ADDRESS;
 const lastRun = () => db.cron_runs.find((c) => c.task === 'maintenance')?.last_run_at ?? null;
 let runSeq = 0;
 // El disparo programado devuelve antes de terminar (waitUntil): se espera a que 'maintenance' (la última tarea) deje su latido.
-const runCron = async () => { const before = lastRun(); await new Promise((res) => setTimeout(res, 5)); const rr = await fetch(`${CRON}/__scheduled?cron=*%2F15+*+*+*+*`); await rr.text(); for (let i = 0; i < 400 && lastRun() === before; i++) await new Promise((res) => setTimeout(res, 100)); runSeq++; return rr.status; };
+const runCron = async (base = CRON) => { const before = lastRun(); await new Promise((res) => setTimeout(res, 5)); const rr = await fetch(`${base}/__scheduled?cron=*%2F15+*+*+*+*`); await rr.text(); for (let i = 0; i < 400 && lastRun() === before; i++) await new Promise((res) => setTimeout(res, 100)); runSeq++; return rr.status; };
 const sentRows = () => db.referral_payouts.filter((p) => p.status === 'sent');
 const decodeTx = (b64) => { const tx = getTransactionDecoder().decode(Buffer.from(b64, 'base64')); const msg = getCompiledTransactionMessageDecoder().decode(tx.messageBytes); return { tx, msg, keys: msg.staticAccounts }; };
 check('el worker de cron responde al disparo programado', CRON && (await runCron()) === 200);
@@ -761,6 +763,7 @@ if (B2) {
   r = await call2nd('/swap/quote', { method: 'POST', body: { mint: TOK, side: 'buy', amount: '100000000' } }); check('sin tesorería: cotización con comisión 0', r.status === 200 && r.json.feeLamports === '0', JSON.stringify(r));
   r = await call2nd('/verification-requests', { method: 'POST', token: alice, body: { target: 'account', wallet: aliceW, signature: b58(64) } }); check('sin tesorería: pagar -> 503', r.status === 503);
 }
-await runDbcSuite({ call, check, sign, adminTok, ACCOUNTS, txs, db, PRIVY_WALLETS, SENT, STORED, RPC, b58, TREASURY, HOT: process.env.HOT_ADDRESS, runCron, decodeTx, memoFor, userHash, getBase58Decoder });
+await runDbcSuite({ call, check, sign, adminTok, ACCOUNTS, txs, db, PRIVY_WALLETS, SENT, STORED, RPC, b58, TREASURY, HOT: process.env.HOT_ADDRESS, runCron, runCron2: () => runCron(process.env.BASE_CRON2), decodeTx, memoFor, userHash, getBase58Decoder });
+await runSecuritySuite({ call, check, sign, adminTok });
 console.log(failed ? `\n${failed} FALLOS` : '\nTODO OK');
 mock.close(); process.exit(failed ? 1 : 0);

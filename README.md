@@ -49,13 +49,12 @@ El borrador clásico sigue disponible en la pestaña «Borrador».
 capitalización inicial ≈ 28 SOL, graduación (≈ 410 SOL de capitalización) al reunir **85 SOL** (configurable con `DBC_MIGRATION_SOL`), comisión de trading con anti-sniper (5 % → 1.5 % en 150 s),
 **30 % de la comisión para el creador** (`DBC_CREATOR_FEE_PCT`), el resto para el partner (CLEOPAD) menos el 20 % del protocolo de Meteora,
 migración a un pool **DAMM v2** y **toda la liquidez bloqueada para siempre** (50 % CLEOPAD / 50 % creador: nadie puede retirarla).
-La config la crea el fundador en **Perfil → Admin → Lanzamientos** con una transacción que firma él (≈ 0.006 SOL de renta; la clave de la config la genera y firma el servidor, y se descarta).
-Su dirección se guarda en Supabase (`dbc_settings`) y/o en la variable `DBC_CONFIG` (la variable manda).
-
-**¿Quién cobra? (honestidad sobre las claves).** La `feeClaimer` es una decisión que se toma al crear la config y no se puede cambiar:
-- **Tesorería** (`BCxX…mc6p`, recomendado): CLEOPAD **no tiene su clave**, así que el cobro es **manual**: el fundador conecta esa wallet en Privy y pulsa «Cobrar comisiones» (firma él).
-- **Wallet de pagos** (`2rqt…Ck9Mc7`): el cron cobra **solo** cada 5–15 min y envía lo cobrado **directo a la tesorería** en la misma transacción (la clave de esa wallet ya vive en el Worker de cron).
-Sin la clave de la tesorería no hay forma de automatizarla; no se finge.
+**Piloto automático (el fundador no toca nada).** La config la crea **sola** el Worker de cron con la **wallet de pagos** (`2rqt…Mc7`) como pagadora y firmante (la clave ya vive en el Worker):
+- Hasta que existe, la pestaña Lanzar dice «Activando los lanzamientos…» (no es un error). La config cuesta ≈ 0.006 SOL; el cron la crea al tener la wallet de pagos ≥ `DBC_BOOTSTRAP_MIN_SOL` (0.015 SOL).
+- **Arranque sin dinero previo:** mientras la wallet de pagos tenga menos de `HOT_TARGET_SOL` (colchón, 0.1 SOL), **cada comisión** que entra (swaps, verificaciones, boosts, tarifas de lanzamiento) se desvía a ella primero. En cuanto llega lo mínimo, el cron crea la config, la guarda en Supabase (`dbc_settings`) y la publica en Meteora con el nombre/logo de CLEOPAD (reintenta cada hora si falla). Enviarle ≈ 2–3 USD a mano solo lo acelera (opcional).
+- **feeClaimer = wallet de pagos** (por defecto). El cron cobra las comisiones del partner y las de creación de pool, y en la **misma transacción** reenvía a la tesorería (`BCxX…mc6p`) todo lo que exceda el colchón + la reserva de pagos + los referidos pendientes. Cada ciclo además barre el excedente de la wallet de pagos a la tesorería (`SWEEP_MIN_SOL`, 0.01).
+- **Migración automática** a DAMM v2 (`DBC_AUTO_MIGRATE`, activa por defecto; poner `0` para apagarla).
+- Si el fundador prefiere crear la config a mano con la **tesorería** como cobradora (Admin → Lanzamientos → «Crearla yo mismo»), el cobro vuelve a ser manual (CLEOPAD no tiene esa clave).
 
 **Cómo cobra CLEOPAD por cada moneda** (`FEE_DBC_LAUNCH_SOL`, 0.05 SOL por defecto):
 1. La curva cobra on-chain una tarifa de creación (`DBC_POOL_CREATION_FEE_SOL`, 0.01 SOL; 90 % para el partner) que **no se puede saltar** aunque alguien llame al programa directamente.
@@ -63,6 +62,10 @@ Sin la clave de la tesorería no hay forma de automatizarla; no se finge.
 3. La compra inicial (dev buy, opcional) paga además la comisión de swap (0.5 %).
 4. Todo en **una** transacción que arma el servidor; el creador la firma con su wallet de Privy. El servidor verifica on-chain (pago + memo + que el pool exista y sea de nuestra config) y recién entonces publica la moneda.
 5. Cada swap en la curva paga la comisión de swap de CLEOPAD (0.5 %, con el mismo reparto de referidos) más las comisiones propias de la curva (creador + partner).
+
+**Imágenes de las monedas.** El creador sube **su propia imagen** al lanzar (galería o cámara; en Android abre el selector con `accept="image/*"`): el navegador la recorta en cuadrado, la reduce a ≤ 512 px y la guarda en WebP/PNG (tope 900 KB). El servidor valida el tipo (PNG/JPEG/WebP por los bytes, nunca SVG) y la sube al bucket público.
+Desde **Perfil → Mis monedas → ✏️** el creador puede cambiar imagen, descripción y redes (`POST /dbc/update`, 20 s entre cambios); la imagen nueva se ve en todas partes porque todos los logos de monedas lanzadas pasan por `/api/logo` (el servicio guarda un caché corto).
+**Moderación:** el equipo con permiso de verificar tiene el botón «Ocultar imagen» en la ficha (`POST /dbc/image/hide`): deja de servirse la imagen y el JSON de metadatos apunta al logo de CLEOPAD; se puede revertir.
 
 **Detección «Lanzado en CLEOPAD».** Se deriva la dirección del pool (`SOL + mint + config`): si existe, nació de nuestra config, aunque se haya creado fuera de la app. El mini-logo aparece en cada lista y en la ficha.
 
@@ -74,8 +77,9 @@ migra a DAMM v2 una curva llena que el *keeper* de Meteora no migró en 10 min (
 cada compra/venta ≈ renta de ATAs la primera vez. Infraestructura: **$0**.
 
 **Variables** (todas opcionales salvo la config): `DBC_CONFIG`, `FEE_DBC_LAUNCH_SOL`, `DBC_POOL_CREATION_FEE_SOL`, `DBC_MIGRATION_SOL`, `DBC_PCT_ON_MIGRATION`, `DBC_START_FEE_BPS`, `DBC_END_FEE_BPS`,
-`DBC_CREATOR_FEE_PCT`, `DBC_MAX_DEV_BUY_SOL`, `SITE_URL`; solo cron: `DBC_AUTO_MIGRATE`, `DBC_AUTO_CLAIM_MIN_SOL`. Los parámetros de la curva se leen **solo al crear la config**.
-Migración **007** (`dbc_settings`, `dbc_launches`, `dbc_claims`, bucket público `launch-assets` de 1 MB para imagen y metadatos, RLS sin políticas).
+`DBC_CREATOR_FEE_PCT`, `DBC_MAX_DEV_BUY_SOL`, `SITE_URL`, `HOT_TARGET_SOL`, `DBC_BOOTSTRAP_MIN_SOL`; solo cron: `DBC_AUTO_MIGRATE`, `DBC_AUTO_CLAIM_MIN_SOL`, `SWEEP_MIN_SOL`. Los parámetros de la curva se leen **solo al crear la config**.
+Migraciones **007** (`dbc_settings`, `dbc_launches`, `dbc_claims`, bucket público `launch-assets` de 1 MB para imagen y metadatos, RLS sin políticas) y **008** (ocultar imágenes, edición, cobros tipo `sweep`/`config`).
+**Plan de Cloudflare:** el cálculo de transacciones DBC usa 20–100 ms de CPU por petición; el plan **Workers Free da 10 ms**. Para el lanzamiento real hace falta **Workers Paid (5 USD/mes)**; ver `test/cpu-estimate.mjs` y la auditoría. Tamaño de transacciones: máx. 2 cobros de pools por tx (`test/dbc-tx-size.mjs`).
 Las monedas son memecoins de alto riesgo; la app lo dice y no da consejo financiero. Revisa los términos legales de tu país antes de abrir al público.
 
 ## Admin único y verificados
@@ -191,14 +195,21 @@ Cada token se muestra con su logo redondo (`src/components/coin.tsx`): símbolo 
 * **Caché**: tabla `token_logos` en Supabase (migración 006; logo hallado 14 días, sin logo 6 h) + Cache API de Cloudflare + memoria; el navegador cachea 1 día (`Cache-Control`) y el service worker guarda los logos. Sin Supabase o sin la tabla sigue funcionando con las otras cachés.
 * **Cliente**: usa el logo que ya trae el dato, si falla `/api/logo/:mint`, y si falla un círculo de color con iniciales (estable por token). Los fallos se recuerdan 6 h en el dispositivo. `npm run test:logos` comprueba las fuentes reales.
 
+## Legal y seguridad
+
+La app incluye **Términos, Privacidad y Riesgos** en español (pie de página y casilla obligatoria antes de lanzar). Son textos genéricos, **no asesoría legal**: que los revise un abogado de tu país. Cabeceras: `public/_headers` (CSP de frame/base/objetos activa; CSP completa en modo *report-only* hasta probarla con el login real de Privy).
+Pruebas de seguridad: `test/e2e-security.mjs` (401/403 en todos los endpoints privados y de admin, límites, nombres reservados, avatar, cuerpo grande, entradas maliciosas).
+
 ## Pruebas
 
 ```bash
 npm run typecheck && npm run build
 npm run test:unit         # reparto de comisiones (renta) + Web Push (cifrado y firma VAPID)
 npm run test:live         # simulación en mainnet (nada se envía) de la regla de renta
-npm run test:migrations   # PGlite: aplica 001…007 dos veces y prueba restricciones, RLS sin políticas
+npm run test:migrations   # PGlite: aplica 001…008 dos veces y prueba restricciones, RLS sin políticas
 npm run test:dbc          # simulación en MAINNET (nada se envía): config, pool, lanzamiento, swap, cobro y migración de DBC
+npm run test:dbc-size     # tamaño de las transacciones de cobro ≤ 1232 B
+npm run test:cpu          # estimación de CPU por operación (límite de Cloudflare)
 npm run test:e2e          # arranca wrangler (Pages + Worker de cron) con mocks de Supabase/Privy/RPC/Jupiter (necesita `npm run build`)
 node test/tx-build.mjs    # la transacción de comisión (transferencia + memo) se arma bien
 ```
