@@ -73,7 +73,7 @@ export interface Env {
   // ---- Lanzamientos reales: Meteora Dynamic Bonding Curve (DBC) ----
   /** Dirección de la config DBC de CLEOPAD (la crea UNA vez el fundador desde Admin → Lanzamientos; también se guarda en Supabase). */
   DBC_CONFIG?: string;
-  /** Total que paga quien lanza una moneda, en SOL (incluye la tarifa de creación de la curva). Por defecto 0.05. */
+  /** Total de tarifa de lanzamiento en SOL (incluye la tarifa on-chain de la curva). Por defecto 0.01 = solo la curva, sin recorte de CLEOPAD. */
   FEE_DBC_LAUNCH_SOL?: string;
   /** Tarifa de creación que cobra la propia curva on-chain (se fija al crear la config; 90 % para CLEOPAD). Por defecto 0.01 SOL. */
   DBC_POOL_CREATION_FEE_SOL?: string;

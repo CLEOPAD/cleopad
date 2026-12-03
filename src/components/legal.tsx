@@ -25,7 +25,7 @@ function Terminos() {
       <P>Cualquier persona puede lanzar una moneda. Eres el único responsable de lo que publicas (nombre, símbolo, imagen, descripción, enlaces). Prohibido: suplantar a otras personas o marcas, contenido ilegal, sexual, violento o engañoso, y cualquier intento de estafa. CLEOPAD puede ocultar imágenes, quitar insignias, retirar una moneda de los listados o bloquear cuentas, pero no puede borrar ni detener una moneda ya creada en la blockchain.</P>
       <P>Una moneda lanzada con CLEOPAD no es una promesa de valor. El creador no recibe ninguna garantía de volumen, precio o liquidez futura.</P>
       <H>4. Comisiones</H>
-      <P>Mostramos las comisiones antes de que firmes: tarifa de lanzamiento, comisión de la app en compras y ventas, y la comisión de trading de la curva (una parte va al creador y otra a CLEOPAD). Las comisiones de la red de Solana y el rent de las cuentas son aparte. Las operaciones firmadas no se reembolsan.</P>
+      <P>Mostramos las comisiones antes de que firmes. CLEOPAD no cobra tarifa de lanzamiento: solo pagas la tarifa on-chain de creación de la curva, el rent de las cuentas y las comisiones de la red de Solana. En compras y ventas, la app cobra un 0,5 % y la curva tiene su propia comisión de trading (una parte va al creador y otra a CLEOPAD). Las operaciones firmadas no se reembolsan.</P>
       <H>5. Uso permitido</H>
       <P>No uses la app para blanquear dinero, evadir sanciones, manipular mercados, atacar el servicio o automatizar abusos. Es tu responsabilidad cumplir las leyes de tu país, incluidas las fiscales. La app puede no estar disponible en algunas jurisdicciones; si usarla está prohibido donde vives, no la uses.</P>
       <H>6. Sin garantías ni responsabilidad</H>

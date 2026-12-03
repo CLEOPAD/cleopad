@@ -56,9 +56,9 @@ migración a un pool **DAMM v2** y **toda la liquidez bloqueada para siempre** (
 - **Migración automática** a DAMM v2 (`DBC_AUTO_MIGRATE`, activa por defecto; poner `0` para apagarla).
 - Si el fundador prefiere crear la config a mano con la **tesorería** como cobradora (Admin → Lanzamientos → «Crearla yo mismo»), el cobro vuelve a ser manual (CLEOPAD no tiene esa clave).
 
-**Cómo cobra CLEOPAD por cada moneda** (`FEE_DBC_LAUNCH_SOL`, 0.05 SOL por defecto):
-1. La curva cobra on-chain una tarifa de creación (`DBC_POOL_CREATION_FEE_SOL`, 0.01 SOL; 90 % para el partner) que **no se puede saltar** aunque alguien llame al programa directamente.
-2. CLEOPAD añade en la misma transacción el resto (0.04 SOL), repartido con la wallet de pagos si el creador llegó por un referido (misma lógica de renta que los demás pagos).
+**Cómo cobra CLEOPAD por cada moneda** (`FEE_DBC_LAUNCH_SOL`, 0.01 SOL por defecto = solo la tarifa on-chain, sin recorte de la app):
+1. La curva cobra on-chain una tarifa de creación (`DBC_POOL_CREATION_FEE_SOL`, 0.01 SOL; 90 % para el partner) que **no se puede saltar** aunque alguien llame al programa directamente. Esa tarifa queda fijada en la config existente y no cambia sin una config nueva.
+2. CLEOPAD **no añade** un recorte extra por lanzar (`FEE_DBC_LAUNCH_SOL` igual a la tarifa de la curva → recorte de la app = 0). Si en el futuro `FEE_DBC_LAUNCH_SOL` es mayor, el resto se reparte con la wallet de pagos si el creador llegó por un referido.
 3. La compra inicial (dev buy, opcional) paga además la comisión de swap (0.5 %).
 4. Todo en **una** transacción que arma el servidor; el creador la firma con su wallet de Privy. El servidor verifica on-chain (pago + memo + que el pool exista y sea de nuestra config) y recién entonces publica la moneda.
 5. Cada swap en la curva paga la comisión de swap de CLEOPAD (0.5 %, con el mismo reparto de referidos) más las comisiones propias de la curva (creador + partner).
@@ -73,7 +73,7 @@ Desde **Perfil → Mis monedas → ✏️** el creador puede cambiar imagen, des
 **Cron** (`functions/_lib/dbc-run.ts`): sincroniza curvas, avisa al creador («🔥 llenó la curva», «🎓 se graduó»), cobra solo (si la cobradora es la wallet de pagos) y, con `DBC_AUTO_MIGRATE=1`,
 migra a DAMM v2 una curva llena que el *keeper* de Meteora no migró en 10 min (la migración no necesita permiso; la paga la wallet de pagos, unos centésimos de SOL de renta de cuentas).
 
-**Costes (SOL):** config ≈ 0.006 (una vez, la paga el fundador) · crear una moneda ≈ 0.0366 de renta de pool + tarifas (el creador paga ≈ 0.07 SOL con la tarifa de 0.05) ·
+**Costes (SOL):** config ≈ 0.006 (una vez, la paga el fundador) · crear una moneda ≈ 0.01 de tarifa on-chain de la curva + ≈ 0.025 de renta de cuentas (el creador paga ≈ 0.035 SOL; sin recorte de CLEOPAD) ·
 cada compra/venta ≈ renta de ATAs la primera vez. Infraestructura: **$0**.
 
 **Variables** (todas opcionales salvo la config): `DBC_CONFIG`, `FEE_DBC_LAUNCH_SOL`, `DBC_POOL_CREATION_FEE_SOL`, `DBC_MIGRATION_SOL`, `DBC_PCT_ON_MIGRATION`, `DBC_START_FEE_BPS`, `DBC_END_FEE_BPS`,

@@ -12,6 +12,7 @@ import { TokenLogo } from '@/components/coin';
 import { copyText } from '@/lib/push';
 import { readImage } from '@/lib/image';
 import { LegalLinks } from '@/components/legal';
+import { ReferralCard } from '@/components/social';
 import { Avatar } from '@/components/brand';
 import { FounderBadge } from '@/components/verified';
 
@@ -189,6 +190,7 @@ function CreateLaunch({ onDone }: { onDone: (t: LaunchToken) => void }) {
           <button onClick={() => openToken(done)} className="rounded-xl bg-lime-300 py-3 text-xs font-bold text-zinc-950" data-testid="button-open-launched">Ver mi moneda</button>
           <a href={`https://x.com/intent/tweet?text=${text}`} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 py-3 text-xs font-bold text-zinc-100"><Share2 size={13} /> Compartir en X</a>
         </div>
+        <ReferralCard />
         <button onClick={() => { setDone(null); setName(''); setSymbol(''); setDescription(''); setImage(null); setDevBuy('0'); onDone(done); }} className="w-full text-center text-xs font-semibold text-zinc-400 underline">Ver el feed de lanzados</button>
       </div>
     );
@@ -223,7 +225,10 @@ function CreateLaunch({ onDone }: { onDone: (t: LaunchToken) => void }) {
       </div>
       {c && (
         <div className="space-y-1.5 rounded-2xl bg-zinc-900/60 p-4 text-[11px]" data-testid="launch-costs">
-          <div className="flex justify-between"><span className="text-zinc-500">Tarifa de lanzamiento</span><span className="font-mono text-zinc-200">{sol(c.launchFee.totalSol, 4)}</span></div>
+          {c.launchFee.appSol <= 0
+            ? <p className="rounded-lg bg-lime-300/10 px-2.5 py-2 text-[11px] font-semibold leading-relaxed text-lime-200">Sin comisión de CLEOPAD: solo pagas la red (~{sol(c.launchFee.curveSol + 0.025, 3)})</p>
+            : <div className="flex justify-between"><span className="text-zinc-500">Comisión de CLEOPAD</span><span className="font-mono text-zinc-200">{sol(c.launchFee.appSol, 4)}</span></div>}
+          <div className="flex justify-between"><span className="text-zinc-500">Tarifa de creación de la curva</span><span className="font-mono text-zinc-200">{sol(c.launchFee.curveSol, 4)}</span></div>
           {devBuyNum > 0 && <div className="flex justify-between"><span className="text-zinc-500">Compra inicial + comisión {c.swapFeeBps / 100} %</span><span className="font-mono text-zinc-200">{sol(devBuyNum * (1 + c.swapFeeBps / 10_000), 4)}</span></div>}
           <div className="flex justify-between"><span className="text-zinc-500">Rent de cuentas en Solana (aprox.)</span><span className="font-mono text-zinc-200">~0.025 SOL</span></div>
           <div className="flex justify-between border-t border-zinc-800 pt-1.5 text-xs font-bold"><span className="text-zinc-300">Total aprox.</span><span className="font-mono text-lime-300" data-testid="launch-total">{sol(total, 3)}</span></div>

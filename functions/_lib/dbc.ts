@@ -271,7 +271,7 @@ export async function poolOfMint(env: Env, db: Supabase | null, mint: string): P
 }
 
 // ───────── Lanzar una moneda ─────────
-export const launchFeeLamports = (env: Env) => { const sol = num(env.FEE_DBC_LAUNCH_SOL, 0.05, 0.01, 10); return solToLamports(sol); };
+export const launchFeeLamports = (env: Env) => { const sol = num(env.FEE_DBC_LAUNCH_SOL, 0.01, 0.01, 10); return solToLamports(sol); };
 export const maxDevBuyLamports = (env: Env) => solToLamports(num(env.DBC_MAX_DEV_BUY_SOL, 5, 0, 100));
 export const launchMemo = (mint: string, userHash: string) => `cleopad:launch:dbc:${mint}:${userHash}`;
 
@@ -286,7 +286,7 @@ export async function buildLaunchTransaction(env: Env, db: Supabase | null, p: {
     ? await client.creator.createPoolWithFirstBuy({ createPoolParam, firstBuyParam: { buyer: wallet, buyAmount: new BN(p.devBuyLamports), minimumAmountOut: new BN(0), referralTokenAccount: null } })
     : await client.creator.createPool(createPoolParam);
 
-  // Comisión de CLEOPAD: la tarifa de lanzamiento (menos la que ya cobra la curva on-chain) + la comisión de swap sobre la compra inicial.
+  // Comisión de CLEOPAD: por defecto 0 (FEE_DBC_LAUNCH_SOL = tarifa on-chain de la curva). Si FEE_DBC_LAUNCH_SOL es mayor, el resto es recorte de la app + comisión de swap del dev buy.
   const appLaunch = Math.max(0, launchFeeLamports(env) - cfg.poolCreationFeeLamports);
   const devBuyFee = Math.floor((p.devBuyLamports * swapFeeBps(env)) / 10_000);
   const appFee = appLaunch + devBuyFee;
