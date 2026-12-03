@@ -34,7 +34,7 @@ npm run pages:dev                # http://127.0.0.1:8788  (frontend + /api)
 
 ## Puesta en línea (resumen)
 
-1. **Supabase**: SQL Editor → pegar y ejecutar, en orden, `001_cleopad.sql`, `002_admin_fees.sql` y `003_trading_social.sql` (todas idempotentes).
+1. **Supabase**: SQL Editor → pegar y ejecutar, en orden, `001_cleopad.sql` … `004_payouts.sql` (todas idempotentes).
 2. **Cloudflare Pages**: conectar el repo (build `npm run build`, salida `dist`) o `npm run pages:deploy`.
    Variables: `SUPABASE_URL`; secreto `SUPABASE_SERVICE_ROLE_KEY`. Opcional: `SOLANA_RPC_URL` (Helius gratis).
 3. **Privy dashboard**: añadir el dominio `https://<proyecto>.pages.dev` (y el propio si lo hay) en *Allowed origins*.
@@ -108,18 +108,36 @@ El borrador de Lanzar sigue sin crear ningún token: "enviar a revisión" solo c
   saldo del creador, liquidez, antigüedad del pool, holders y actividad orgánica (Jupiter). Mint/freeze activos ⇒ máximo 35.
 * **Seguir traders** + feed *Siguiendo* + **Ranking de callers** (24h / 7d / 30d): rendimiento medio desde el precio al publicar cada call.
 * **Alertas de precio** + **notificaciones** (campana): se evalúan al abrir la app (no hay cron; ver abajo). Avisos de calls de quien sigues y de referidos.
-* **Referidos**: código propio, enlace `?ref=CÓDIGO`, el 25 % de las comisiones de trading de los referidos. **El pago es manual**:
-  el admin ve en *Pagos* cuánto se debe a cada referidor.
+* **Referidos**: código propio, enlace `?ref=CÓDIGO`, el 25 % de las comisiones de trading de los referidos, **pagado automáticamente** (ver *Automatización*).
 
-Opcional, no incluido: avisos push en segundo plano (necesita un Worker con *Cron Trigger* aparte), copy-trading automático
+Opcional, no incluido: avisos push fuera de la app (las alertas llegan a la campana en segundo plano; push del sistema requiere un servicio), copy-trading automático
 (requiere custodiar claves o permisos de sesión — riesgo alto), y streams en vivo (coste de vídeo).
+
+## Automatización (Worker de cron)
+
+`workers/cron/` es un Worker aparte (`wrangler.toml` propio, Cron Trigger `*/15 * * * *`, gratis). Cada ejecución:
+
+1. **Paga referidos** desde una **wallet caliente de pagos** (`PAYOUT_WALLET_ADDRESS`, distinta de la tesorería: del tesoro no tenemos la clave y no hace falta).
+   Debido = 25 % × comisiones de swaps de sus referidos − lo ya pagado (vistas SQL `referral_earnings` / `referral_paid`). Destino: la wallet con la que operó,
+   o la vinculada en Privy, o la de su perfil. Reglas: mínimo `PAYOUT_MIN_SOL` (0.01), tope por ejecución `PAYOUT_MAX_SOL_PER_RUN` (0.25) y por 24 h
+   `PAYOUT_MAX_SOL_PER_DAY` (1), reserva `PAYOUT_RESERVE_SOL` (0.01) que nunca se gasta, omite si no hay fondos y **avisa al admin** (notificación) una vez al día.
+2. **Idempotencia**: la fila del ledger (`referral_payouts`, índice único "un solo pending por referidor") se crea *antes* de enviar y guarda la firma *antes* de transmitir;
+   si algo falla queda `pending` y la siguiente ejecución lo concilia con `getSignatureStatuses` (confirmado → `sent`; blockhash expirado + margen → `failed` y reintento tras 1 h). Nunca se paga dos veces.
+3. **Alertas de precio** de todos los usuarios → filas en `notifications` (campana), sin que abran la app.
+4. **Mantenimiento**: precio al publicar de calls que no lo guardaron, borra notificaciones de +60 días y alertas disparadas de +30 días. Latido por tarea en `cron_runs` (lo ve el admin).
+
+Wallet de pagos: la clave está **solo** en `.dev.vars` (`PAYOUT_WALLET_SECRET`, base64 de 64 bytes; ignorado por git) y, en producción, como secreto del Worker de cron.
+Despliegue (cuando lo apruebes): `npx wrangler secret put SUPABASE_URL|SUPABASE_SERVICE_ROLE_KEY|PAYOUT_WALLET_SECRET|SOLANA_RPC_URL|ADMIN_PRIVY_IDS --config workers/cron/wrangler.toml` y `npm run cron:deploy`.
+`REFERRAL_SHARE_BPS`/`SWAP_FEE_BPS` deben ser iguales en Pages y en el cron. Prueba local: `cp .dev.vars workers/cron/.dev.vars` y `npx wrangler dev --config workers/cron/wrangler.toml --test-scheduled`.
+Fondear la wallet de pagos desde la tesorería **no se puede automatizar** (no tenemos su clave): envía SOL a `PAYOUT_WALLET_ADDRESS`; el panel admin muestra el saldo y avisa cuando baja.
+Límites conocidos: los swaps que el navegador no llegó a registrar (cierra la pestaña tras firmar) no cuentan para referidos; la wallet caliente es una clave en un secreto de Cloudflare — mantén poco saldo (los topes limitan la pérdida máxima a 1 SOL/día).
 
 ## Pruebas
 
 ```bash
 npm run typecheck && npm run build
 npm run test:migrations   # PGlite: aplica 001+002+003 dos veces y prueba restricciones, RLS sin políticas
-npm run test:e2e          # arranca wrangler con mocks de Supabase/Privy/RPC de Solana (necesita `npm run build`)
+npm run test:e2e          # arranca wrangler (Pages + Worker de cron) con mocks de Supabase/Privy/RPC/Jupiter (necesita `npm run build`)
 node test/tx-build.mjs    # la transacción de comisión (transferencia + memo) se arma bien
 ```
 

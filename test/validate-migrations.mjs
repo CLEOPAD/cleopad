@@ -46,9 +46,25 @@ await ok('referral', `insert into referrals(referee_id,referrer_id,code) values 
 await fails('referral twice', `insert into referrals(referee_id,referrer_id,code) values ('b','c','X')`);
 await fails('self referral', `insert into referrals(referee_id,referrer_id,code) values ('z','z','X')`);
 await ok('call price_at_call', `insert into calls(author_id,author_handle,text,token_address,price_at_call,token_symbol) values ('a','@a','x','${mint}',0.0123,'BONK')`);
-const rls = await db.query(`select relname, relrowsecurity from pg_class where relname in ('verified_tokens','fee_payments','verification_requests','trades','follows','price_alerts','notifications','referral_codes','referrals') order by 1`);
+// --- 004 ---
+await ok('payout pending', `insert into referral_payouts(referrer_id,wallet,amount_lamports) values ('a','w',20000000)`);
+await fails('second pending payout for same referrer', `insert into referral_payouts(referrer_id,wallet,amount_lamports) values ('a','w',1)`);
+await fails('payout zero amount', `insert into referral_payouts(referrer_id,wallet,amount_lamports) values ('b','w',0)`);
+await fails('payout bad status', `insert into referral_payouts(referrer_id,wallet,amount_lamports,status) values ('b','w',5,'paid')`);
+await ok('payout sent with signature', `update referral_payouts set status='sent', signature='${'e'.repeat(88)}' where referrer_id='a'; insert into referral_payouts(referrer_id,wallet,amount_lamports) values ('a','w',30000000)`);
+await fails('payout duplicate signature', `insert into referral_payouts(referrer_id,wallet,amount_lamports,status,signature) values ('b','w',5,'sent','${'e'.repeat(88)}')`);
+await ok('cron run upsert', `insert into cron_runs(task,summary) values ('payouts','{"paid":1}') on conflict (task) do update set last_run_at=now()`);
+await db.exec(`insert into trades(signature,user_id,wallet,mint,side,token_amount,sol_amount,fee_lamports) values ('${'f'.repeat(88)}','b','w','m','buy',1,1,8000000)`);
+const earn = await db.query(`select referrer_id, referees, fee_lamports from referral_earnings where referrer_id='a'`);
+{ const okv = Number(earn.rows[0]?.referees) === 1; if (!okv) process.exitCode = 1; } console.log(Number(earn.rows[0]?.referees) === 1 ? 'PASS' : 'FAIL', 'referral_earnings view', JSON.stringify(earn.rows, (k, v) => typeof v === 'bigint' ? Number(v) : v));
+const paid = await db.query(`select paid_lamports from referral_paid where referrer_id='a'`);
+{ const okv = Number(paid.rows[0]?.paid_lamports) === 50000000; console.log(okv ? 'PASS' : 'FAIL', 'referral_paid view = 50000000', paid.rows[0]?.paid_lamports); if (!okv) process.exitCode = 1; }
+const tot = await db.query(`select swaps, fee_lamports from platform_fee_totals`);
+process.exitCode ||= 0; { const okv = Number(tot.rows[0]?.fee_lamports) === 10500000; console.log(okv ? 'PASS' : 'FAIL', 'platform_fee_totals view', JSON.stringify(tot.rows, (k, v) => typeof v === 'bigint' ? Number(v) : v)); if (!okv) process.exitCode = 1; }
+{ const okv = Number(earn.rows[0]?.fee_lamports) === 8000000; console.log(okv ? 'PASS' : 'FAIL', 'referral_earnings suma las comisiones del referido'); if (!okv) process.exitCode = 1; }
+const rls = await db.query(`select relname, relrowsecurity from pg_class where relname in ('verified_tokens','fee_payments','verification_requests','trades','follows','price_alerts','notifications','referral_codes','referrals','referral_payouts','cron_runs') order by 1`);
 console.log(rls.rows.map((r) => `${r.relname}: rls=${r.relrowsecurity}`).join(' | '));
 if (rls.rows.some((r) => !r.relrowsecurity)) process.exitCode = 1;
-const pol = await db.query(`select count(*)::int n from pg_policies where tablename in ('verified_tokens','fee_payments','verification_requests','trades','follows','price_alerts','notifications','referral_codes','referrals')`);
+const pol = await db.query(`select count(*)::int n from pg_policies where tablename in ('verified_tokens','fee_payments','verification_requests','trades','follows','price_alerts','notifications','referral_codes','referrals','referral_payouts','cron_runs')`);
 console.log('policies on new tables:', pol.rows[0].n); if (pol.rows[0].n) process.exitCode = 1;
 console.log(process.exitCode ? 'MIGRATION VALIDATION FAILED' : 'MIGRATION VALIDATION OK');

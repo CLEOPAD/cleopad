@@ -2,9 +2,20 @@
 // Uso: npm run test:e2e   (requiere `npm run build` previo: sirve dist/ + functions/)
 import { spawn } from 'node:child_process';
 import { rmSync } from 'node:fs';
+import { generateKeyPairSync } from 'node:crypto';
+
+// Wallet de pagos DE PRUEBA (efímera; la real vive solo en .dev.vars / secretos del Worker de cron).
+const A58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+const kp = generateKeyPairSync('ed25519');
+const seed = kp.privateKey.export({ format: 'der', type: 'pkcs8' }).subarray(-32);
+const pub = Buffer.from(kp.publicKey.export({ format: 'jwk' }).x, 'base64url');
+let n = BigInt(`0x${pub.toString('hex')}`); let HOT_ADDRESS = '';
+while (n > 0n) { HOT_ADDRESS = A58[Number(n % 58n)] + HOT_ADDRESS; n /= 58n; }
+for (const b of pub) { if (b === 0) HOT_ADDRESS = `1${HOT_ADDRESS}`; else break; }
+const HOT_SECRET = Buffer.concat([seed, pub]).toString('base64');
 
 // La Cache API persiste entre ejecuciones: se empieza siempre desde cero.
-for (const port of [8821, 8822]) rmSync(`.wrangler/e2e-${port}`, { recursive: true, force: true });
+for (const port of [8821, 8822, 8823]) rmSync(`.wrangler/e2e-${port}`, { recursive: true, force: true });
 
 const ADMIN_WALLET = 'AdminWaxxetXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX'; // = ADMIN_WALLET de e2e.mjs
 const common = {
@@ -34,15 +45,31 @@ const waitFor = async (port) => {
   }
   throw new Error(`wrangler no arrancó en :${port}`);
 };
+const startCron = (port) => {
+  const vars = { ...common, TREASURY_WALLET: 'BCxX3UFEFhyjSgsWAsw5uBmsKEmPQWFxvxs9bpJqmc6p', PAYOUT_WALLET_ADDRESS: HOT_ADDRESS, PAYOUT_WALLET_SECRET: HOT_SECRET, PAYOUT_CONFIRM_WAIT_MS: '1200' };
+  const args = ['wrangler', 'dev', '--config', 'workers/cron/wrangler.toml', '--port', String(port), '--ip', '127.0.0.1', '--test-scheduled', '--persist-to', `.wrangler/e2e-${port}`, '--inspector-port', String(port + 100)];
+  for (const [k, v] of Object.entries(vars)) args.push('--var', `${k}:${v}`);
+  const child = spawn('npx', args, { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+  if (process.env.DEBUG_WRANGLER) { child.stdout.pipe(process.stdout); child.stderr.pipe(process.stderr); } else { child.stdout.on('data', () => {}); child.stderr.on('data', () => {}); }
+  return child;
+};
+const waitForCron = async (port) => {
+  for (let i = 0; i < 120; i++) {
+    try { const r = await fetch(`http://127.0.0.1:${port}/`); if (r.status === 404) return; } catch { /* aún no */ }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error(`el worker de cron no arrancó en :${port}`);
+};
 const servers = [
-  start(8821, { TREASURY_WALLET: 'BCxX3UFEFhyjSgsWAsw5uBmsKEmPQWFxvxs9bpJqmc6p' }),
+  start(8821, { TREASURY_WALLET: 'BCxX3UFEFhyjSgsWAsw5uBmsKEmPQWFxvxs9bpJqmc6p', PAYOUT_WALLET_ADDRESS: HOT_ADDRESS }),
   start(8822, { TREASURY_WALLET: '' }),
+  startCron(8823),
 ];
 let code = 1;
 try {
-  await Promise.all([waitFor(8821), waitFor(8822)]);
+  await Promise.all([waitFor(8821), waitFor(8822), waitForCron(8823)]);
   code = await new Promise((resolve) => {
-    const t = spawn('node', ['test/e2e.mjs'], { stdio: 'inherit', env: { ...process.env, BASE: 'http://127.0.0.1:8821', BASE_NOFEES: 'http://127.0.0.1:8822' } });
+    const t = spawn('node', ['test/e2e.mjs'], { stdio: 'inherit', env: { ...process.env, BASE: 'http://127.0.0.1:8821', BASE_NOFEES: 'http://127.0.0.1:8822', BASE_CRON: 'http://127.0.0.1:8823', HOT_ADDRESS } });
     t.on('exit', (c) => resolve(c ?? 1));
   });
 } catch (error) { console.error(error.message); }

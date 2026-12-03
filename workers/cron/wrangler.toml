@@ -1,0 +1,22 @@
+# Worker programado (NO se despliega solo): `npx wrangler deploy --config workers/cron/wrangler.toml`
+name = "cleopad-cron"
+main = "index.ts"
+compatibility_date = "2025-10-01"
+compatibility_flags = ["nodejs_compat"]
+
+[triggers]
+crons = ["*/15 * * * *"]
+
+# Variables públicas (no secretas).
+[vars]
+TREASURY_WALLET = "BCxX3UFEFhyjSgsWAsw5uBmsKEmPQWFxvxs9bpJqmc6p"
+PAYOUT_WALLET_ADDRESS = "2rqtkwvyPJb1tdeVqdyBBiywQd5xUbd533XfjCnk9Mc7"
+# PAYOUT_MIN_SOL = "0.01"
+# PAYOUT_MAX_SOL_PER_RUN = "0.25"
+# PAYOUT_MAX_SOL_PER_DAY = "1"
+# PAYOUT_RESERVE_SOL = "0.01"
+# SWAP_FEE_BPS / REFERRAL_SHARE_BPS: deben ser IGUALES que en el proyecto de Pages.
+
+# Secretos (wrangler secret put <NOMBRE> --config workers/cron/wrangler.toml):
+#   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, PAYOUT_WALLET_SECRET,
+#   SOLANA_RPC_URL (recomendado), ADMIN_PRIVY_IDS (para avisos al admin), PRIVY_APP_SECRET (opcional)

@@ -4,6 +4,8 @@ import { HttpError, type Env } from './env';
 import { verifyPrivyUser } from './privy';
 import { Supabase } from './supabase';
 import { cached } from './cache';
+import { evaluateAlerts, type AlertRow } from './alerts';
+import { owedByReferrer } from './payouts';
 import { json, readJson, sha, str } from './http';
 import { rpcWithFallback, LAMPORTS_PER_SOL, SIGNATURE_RE } from './fees';
 import { privyLinkedWallets } from './admin';
@@ -197,28 +199,8 @@ export async function followingOf(db: Supabase, userId: string): Promise<string[
   return rows.map((r) => r.followee_id);
 }
 
-// ───────── Alertas → notificaciones (se evalúan al consultar; sin cron) ─────────
-type AlertRow = { id: number; user_id: string; mint: string; symbol: string | null; direction: 'above' | 'below'; target_usd: number | string; active: boolean; triggered_at: string | null; created_at: string };
+// ───────── Alertas → notificaciones (también las evalúa el cron en segundo plano) ─────────
 const mapAlert = (a: AlertRow) => ({ id: a.id, mint: a.mint, symbol: a.symbol, direction: a.direction, targetUsd: Number(a.target_usd), active: a.active, triggeredAt: a.triggered_at, createdAt: a.created_at });
-
-async function evaluateAlerts(env: Env, db: Supabase, userId: string) {
-  const alerts = await db.rest<AlertRow[]>(`price_alerts?select=*&user_id=eq.${enc(userId)}&active=eq.true&limit=100`);
-  if (!alerts.length) return;
-  const prices = await usdPrices(env, alerts.map((a) => a.mint)).catch(() => new Map<string, number>());
-  for (const a of alerts) {
-    const p = prices.get(a.mint);
-    if (p === undefined) continue;
-    const target = Number(a.target_usd);
-    if ((a.direction === 'above' && p >= target) || (a.direction === 'below' && p <= target)) {
-      const fmt = (v: number) => `$${v.toLocaleString('en-US', { maximumSignificantDigits: 6 })}`;
-      // Solo quien desactiva la alerta crea la notificación (evita duplicados con peticiones simultáneas).
-      const done = await db.rest<unknown[]>(`price_alerts?id=eq.${a.id}&active=eq.true`, { method: 'PATCH', prefer: 'return=representation', body: { active: false, triggered_at: new Date().toISOString() } });
-      if (done.length) {
-        await db.rest('notifications', { method: 'POST', prefer: 'return=minimal', body: { user_id: userId, kind: 'alert', title: `$${a.symbol ?? a.mint.slice(0, 4)} ${a.direction === 'above' ? 'superó' : 'bajó de'} ${fmt(target)}`, body: `Precio actual: ${fmt(p)}`, mint: a.mint } });
-      }
-    }
-  }
-}
 
 // ───────── Referidos ─────────
 const CODE_RE = /^[A-Z0-9]{4,16}$/;
@@ -429,18 +411,13 @@ export async function routeV2(request: Request, env: Env, segments: string[]): P
     const userId = await verifyPrivyUser(request, env, true);
     const db = new Supabase(env);
     const code = await ensureCode(db, userId);
-    const refs = await db.rest<{ referee_id: string }[]>(`referrals?select=referee_id&referrer_id=eq.${enc(userId)}&limit=5000`);
-    let feesLamports = 0;
-    if (refs.length) {
-      const ids = refs.slice(0, 500).map((r) => `"${r.referee_id}"`).join(',');
-      const trades = await db.rest<{ fee_lamports: number | string }[]>(`trades?select=fee_lamports&user_id=in.(${enc(ids)})&limit=20000`);
-      feesLamports = trades.reduce((acc, t) => acc + Number(t.fee_lamports), 0);
-    }
+    const [o] = await owedByReferrer(env, db, userId).catch(() => []);
+    const feesLamports = o?.feeLamports ?? 0;
     const share = referralShareBps(env);
     const mine = await db.rest<{ referrer_id: string }[]>(`referrals?select=referrer_id&referee_id=eq.${enc(userId)}&limit=1`);
     return json({
-      code, referredCount: refs.length, shareBps: share, feesGeneratedSol: feesLamports / LAMPORTS_PER_SOL,
-      earnedSol: (feesLamports * share) / 10_000 / LAMPORTS_PER_SOL, hasReferrer: mine.length > 0,
+      code, referredCount: o?.referees ?? 0, shareBps: share, feesGeneratedSol: feesLamports / LAMPORTS_PER_SOL,
+      earnedSol: (o?.earnedLamports ?? 0) / LAMPORTS_PER_SOL, paidSol: (o?.paidLamports ?? 0) / LAMPORTS_PER_SOL, pendingSol: (o?.owedLamports ?? 0) / LAMPORTS_PER_SOL, hasReferrer: mine.length > 0,
     }, 200, { 'cache-control': 'no-store' });
   }
   if (a === 'referrals' && b === 'claim' && method === 'POST') {

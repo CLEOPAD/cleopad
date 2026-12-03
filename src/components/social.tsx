@@ -133,7 +133,11 @@ export function ReferralCard() {
           <div className="rounded-xl bg-zinc-900 p-2"><p className="font-mono text-base font-bold text-zinc-100">{fmtSol(q.data.feesGeneratedSol, 3)}</p><p className="text-[9px] uppercase tracking-wider text-zinc-500">Comisiones</p></div>
           <div className="rounded-xl bg-zinc-900 p-2"><p className="font-mono text-base font-bold text-amber-200">{fmtSol(q.data.earnedSol, 4)}</p><p className="text-[9px] uppercase tracking-wider text-zinc-500">Ganado</p></div>
         </div>
-        <p className="mt-2 text-[9px] text-zinc-600">Los pagos a referidores se hacen desde la tesorería; el admin ve lo pendiente en su panel.</p>
+        <div className="mt-2 grid grid-cols-2 gap-2 text-center" data-testid="referral-payout-status">
+          <div className="rounded-xl bg-lime-300/10 p-2"><p className="font-mono text-sm font-bold text-lime-300">{fmtSol(q.data.paidSol, 4)}</p><p className="text-[9px] uppercase tracking-wider text-zinc-500">Pagado a tu wallet</p></div>
+          <div className="rounded-xl bg-zinc-900 p-2"><p className="font-mono text-sm font-bold text-zinc-100">{fmtSol(q.data.pendingSol, 4)}</p><p className="text-[9px] uppercase tracking-wider text-zinc-500">Pendiente</p></div>
+        </div>
+        <p className="mt-2 text-[9px] text-zinc-600">Pagos automáticos a tu wallet de Privy cada 15 min cuando lo pendiente supera el mínimo. No tienes que pedir nada.</p>
       </>}
     </section>
   );

@@ -14,7 +14,7 @@ export type Portfolio = { wallet: string; solPriceUsd: number; sol: { amount: nu
 export type LeaderRow = { rank: number; userId: string; handle: string; calls: number; avgReturnPct: number; winRate: number; best: { pct: number; symbol: string | null; mint: string } | null };
 export type PriceAlert = { id: number; mint: string; symbol: string | null; direction: 'above' | 'below'; targetUsd: number; active: boolean; triggeredAt: string | null; createdAt: string };
 export type Notification = { id: number; kind: 'alert' | 'follow_call' | 'follower' | 'referral' | 'system'; title: string; body: string | null; mint: string | null; read: boolean; createdAt: string };
-export type Referrals = { code: string; referredCount: number; shareBps: number; feesGeneratedSol: number; earnedSol: number; hasReferrer: boolean };
+export type Referrals = { code: string; referredCount: number; shareBps: number; feesGeneratedSol: number; earnedSol: number; paidSol: number; pendingSol: number; hasReferrer: boolean };
 
 const post = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body) });
 

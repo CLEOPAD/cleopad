@@ -8,7 +8,7 @@ import { feeConfig, feeLamports, feeMemo, latestBlockhash, requireTreasury, veri
 
 import { BASE58, json, readJson, sha, str } from '../_lib/http';
 import { enrichCall, followingOf, routeV2 } from '../_lib/routes-v2';
-import { referralShareBps } from '../_lib/jupiter';
+import { hotWalletBalance, owedByReferrer, payoutAddress, payoutConfig } from '../_lib/payouts';
 
 type CallRow = {
   id: number;
@@ -464,17 +464,27 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
         bucket.lamports += Number(p.lamports);
         total += Number(p.lamports);
       }
-      const [swapTrades, refs] = await Promise.all([
-        db.rest<{ user_id: string; fee_lamports: number | string }[]>('trades?select=user_id,fee_lamports&fee_lamports=gt.0&limit=20000').catch(() => []),
-        db.rest<{ referee_id: string; referrer_id: string }[]>('referrals?select=referee_id,referrer_id&limit=20000').catch(() => []),
+      const [feeTot, owedList, payoutRows, cronRows, hotBalance] = await Promise.all([
+        db.rest<{ swaps: number | string; fee_lamports: number | string }[]>('platform_fee_totals?select=swaps,fee_lamports').catch(() => []),
+        owedByReferrer(env, db).catch(() => []),
+        db.rest<{ id: number; referrer_id: string; wallet: string; amount_lamports: number | string; status: string; signature: string | null; error: string | null; created_at: string }[]>('referral_payouts?select=id,referrer_id,wallet,amount_lamports,status,signature,error,created_at&order=id.desc&limit=50').catch(() => []),
+        db.rest<{ task: string; last_run_at: string; ok: boolean; summary: unknown }[]>('cron_runs?select=task,last_run_at,ok,summary&order=task.asc').catch(() => []),
+        hotWalletBalance(env),
       ]);
-      const swapFeeLamports = swapTrades.reduce((acc, t) => acc + Number(t.fee_lamports), 0);
-      const refOf = new Map(refs.map((r) => [r.referee_id, r.referrer_id]));
-      const owed = new Map<string, number>();
-      for (const t of swapTrades) { const ref = refOf.get(t.user_id); if (ref) owed.set(ref, (owed.get(ref) ?? 0) + (Number(t.fee_lamports) * referralShareBps(env)) / 10_000); }
+      const swapFeeLamports = Number(feeTot[0]?.fee_lamports ?? 0);
+      const pcfg = payoutConfig(env);
+      const solOf = (l: number) => l / LAMPORTS_PER_SOL;
+      const hot = payoutAddress(env);
       return json({
-        swapFees: { count: swapTrades.length, lamports: swapFeeLamports, sol: swapFeeLamports / LAMPORTS_PER_SOL },
-        referralOwed: [...owed].map(([userId, lamports]) => ({ userId, sol: lamports / LAMPORTS_PER_SOL })).sort((x, y) => y.sol - x.sol).slice(0, 50),
+        swapFees: { count: Number(feeTot[0]?.swaps ?? 0), lamports: swapFeeLamports, sol: solOf(swapFeeLamports) },
+        referralOwed: owedList.filter((o) => o.owedLamports > 0).slice(0, 50).map((o) => ({ userId: o.referrerId, sol: solOf(o.owedLamports), earnedSol: solOf(o.earnedLamports), paidSol: solOf(o.paidLamports) })),
+        payouts: {
+          wallet: hot ? { address: hot, balanceSol: hotBalance === null ? null : solOf(hotBalance) } : null,
+          config: { minSol: solOf(pcfg.minLamports), maxPerRunSol: solOf(pcfg.maxPerRunLamports), maxPerDaySol: solOf(pcfg.maxPerDayLamports), reserveSol: solOf(pcfg.reserveLamports), shareBps: pcfg.shareBps },
+          paidSol: solOf(owedList.reduce((a, o) => a + o.paidLamports, 0)),
+          history: payoutRows.map((r) => ({ id: r.id, userId: r.referrer_id, wallet: r.wallet, sol: solOf(Number(r.amount_lamports)), status: r.status, signature: r.signature, error: r.error, createdAt: r.created_at })),
+          cron: cronRows.map((c) => ({ task: c.task, lastRunAt: c.last_run_at, ok: c.ok, summary: c.summary })),
+        },
         verifiedTokens: tokens.map((t) => ({ mint: t.mint, note: t.note, createdAt: t.created_at })),
         verifiedUsers: users.map((u) => ({ userId: u.privy_user_id, username: u.username, wallet: u.wallet_address })),
         pending: pending.map(mapReq),

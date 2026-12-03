@@ -252,7 +252,14 @@ export type AdminOverview = {
   payments: FeePayment[];
   totals: { count: number; lamports: number; sol: number; byKind: Record<string, { count: number; lamports: number }> };
   swapFees?: { count: number; lamports: number; sol: number };
-  referralOwed?: { userId: string; sol: number }[];
+  referralOwed?: { userId: string; sol: number; earnedSol: number; paidSol: number }[];
+  payouts?: {
+    wallet: { address: string; balanceSol: number | null } | null;
+    config: { minSol: number; maxPerRunSol: number; maxPerDaySol: number; reserveSol: number; shareBps: number };
+    paidSol: number;
+    history: { id: number; userId: string; wallet: string; sol: number; status: 'pending' | 'sent' | 'failed'; signature: string | null; error: string | null; createdAt: string }[];
+    cron: { task: string; lastRunAt: string; ok: boolean; summary: unknown }[];
+  };
 };
 
 export const getRoleQueryKey = () => ['me', 'role'] as const;

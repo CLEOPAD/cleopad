@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, Check, Coins, Crown, LoaderCircle, ShieldCheck, ShieldOff, X } from 'lucide-react';
+import { ArrowUpRight, Check, Coins, Crown, LoaderCircle, ShieldCheck, ShieldOff, Wallet, X } from 'lucide-react';
 import {
   adminResolveRequest,
   adminSetTokenVerified,
@@ -126,8 +126,26 @@ export function AdminPanel() {
           </div>
           <div className="rounded-2xl border border-lime-300/20 bg-zinc-950/70 p-3.5" data-testid="admin-swap-fees">
             <p className="flex items-center gap-2 text-xs font-bold text-lime-200"><Coins size={14} /> Comisiones de trading: {sol(data.swapFees?.sol ?? 0)} <span className="font-normal text-zinc-500">· {data.swapFees?.count ?? 0} swaps</span></p>
-            {(data.referralOwed?.length ?? 0) > 0 ? <div className="mt-2 space-y-1"><p className="text-[9px] uppercase tracking-wider text-zinc-500">Pendiente a referidores (pago manual)</p>{data.referralOwed!.slice(0, 10).map((r) => <p key={r.userId} className="flex justify-between font-mono text-[10px] text-zinc-300"><span className="truncate">{short(r.userId)}</span><span className="text-amber-200">{sol(r.sol)}</span></p>)}</div> : <p className="mt-1 text-[10px] text-zinc-600">Sin comisiones pendientes a referidores.</p>}
           </div>
+          {data.payouts && (
+            <div className="rounded-2xl border border-cyan-300/20 bg-zinc-950/70 p-3.5" data-testid="admin-payouts">
+              <p className="flex items-center gap-2 text-xs font-bold text-cyan-200"><Wallet size={14} /> Pagos automáticos de referidos</p>
+              {data.payouts.wallet ? <div className="mt-2 rounded-xl bg-zinc-900 p-2.5">
+                <p className="text-[9px] uppercase tracking-wider text-zinc-500">Wallet de pagos (caliente · envía SOL aquí)</p>
+                <p className="mt-1 break-all font-mono text-[10px] text-zinc-300" data-testid="payout-address">{data.payouts.wallet.address}</p>
+                <p className={`mt-1 font-mono text-sm font-bold ${(data.payouts.wallet.balanceSol ?? 0) < data.payouts.config.reserveSol * 3 ? 'text-red-300' : 'text-lime-300'}`} data-testid="payout-balance">{data.payouts.wallet.balanceSol === null ? 'Saldo no disponible' : `Saldo: ${sol(data.payouts.wallet.balanceSol)}`}</p>
+              </div> : <p className="mt-2 text-[11px] text-amber-200">Wallet de pagos no configurada (PAYOUT_WALLET_ADDRESS).</p>}
+              <p className="mt-2 text-[10px] text-zinc-500">Mínimo {sol(data.payouts.config.minSol)} · tope {sol(data.payouts.config.maxPerRunSol)} por ejecución · {sol(data.payouts.config.maxPerDaySol)} por día · reserva {sol(data.payouts.config.reserveSol)} · cada 15 min · pagado en total {sol(data.payouts.paidSol)}</p>
+              {data.payouts.cron.length > 0 && <p className="mt-1 flex flex-wrap gap-x-3 text-[10px] text-zinc-500">{data.payouts.cron.map((c) => <span key={c.task} className={c.ok ? '' : 'text-red-300'}>{c.ok ? '●' : '○'} {c.task}: {when(c.lastRunAt)}</span>)}</p>}
+              {(data.referralOwed?.length ?? 0) > 0 && <div className="mt-2 space-y-1"><p className="text-[9px] uppercase tracking-wider text-zinc-500">Pendiente a referidores (se paga solo)</p>{data.referralOwed!.slice(0, 6).map((r) => <p key={r.userId} className="flex justify-between font-mono text-[10px] text-zinc-300"><span className="truncate">{short(r.userId)}</span><span className="text-amber-200">{sol(r.sol)}</span></p>)}</div>}
+              <p className="mt-3 text-[9px] uppercase tracking-wider text-zinc-500">Historial de pagos</p>
+              {data.payouts.history.length === 0 ? <p className="mt-1 text-[11px] text-zinc-600">Aún no se ha pagado a nadie.</p> : <div className="mt-1 space-y-1.5" data-testid="payout-history">{data.payouts.history.slice(0, 8).map((h) => (
+                <div key={h.id} className="flex items-center justify-between gap-2 rounded-lg bg-zinc-900 px-2.5 py-2">
+                  <div className="min-w-0"><p className="font-mono text-[11px] text-zinc-200">{sol(h.sol)} <span className={`ml-1 rounded px-1 py-0.5 text-[8px] font-black uppercase ${h.status === 'sent' ? 'bg-lime-300/15 text-lime-300' : h.status === 'pending' ? 'bg-amber-300/15 text-amber-200' : 'bg-red-400/15 text-red-300'}`}>{h.status === 'sent' ? 'enviado' : h.status === 'pending' ? 'en curso' : 'fallido'}</span></p><p className="truncate font-mono text-[9px] text-zinc-600">{short(h.wallet)} · {when(h.createdAt)}</p></div>
+                  {h.signature && <a href={`https://solscan.io/tx/${h.signature}`} target="_blank" rel="noreferrer" className="flex shrink-0 items-center gap-1 text-[10px] font-bold text-cyan-300">Tx <ArrowUpRight size={11} /></a>}
+                </div>))}</div>}
+            </div>
+          )}
           {data.payments.length === 0 ? <p className="rounded-xl border border-zinc-800 bg-zinc-950/50 p-4 text-center text-xs text-zinc-500">Aún no hay pagos.</p> : data.payments.map((p) => (
             <div key={p.id} className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2.5">
               <div className="min-w-0"><p className="text-xs font-bold text-zinc-200">{KIND_LABEL[p.kind] ?? p.kind} <span className="font-mono text-lime-300">+{sol(p.sol)}</span></p><p className="mt-0.5 truncate font-mono text-[10px] text-zinc-600">{short(p.wallet)} · {when(p.createdAt)}</p></div>

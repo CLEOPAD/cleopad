@@ -16,3 +16,10 @@ TREASURY_WALLET=BCxX3UFEFhyjSgsWAsw5uBmsKEmPQWFxvxs9bpJqmc6p
 # REFERRAL_SHARE_BPS=2500      # 25 % de esa comisión al referidor
 # JUPITER_API_KEY=             # opcional
 # SOLANA_RPC_URL=https://mainnet.helius-rpc.com/?api-key=TU_CLAVE   # recomendado (gratis)
+# --- Pagos automáticos de referidos (Worker de cron) ---
+# PAYOUT_WALLET_ADDRESS=            # pública
+# PAYOUT_WALLET_SECRET=             # base64 de 64 bytes; NUNCA la subas a git
+# PAYOUT_MIN_SOL=0.01
+# PAYOUT_MAX_SOL_PER_RUN=0.25
+# PAYOUT_MAX_SOL_PER_DAY=1
+# PAYOUT_RESERVE_SOL=0.01

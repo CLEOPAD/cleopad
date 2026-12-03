@@ -3,7 +3,7 @@
 // Mock en :9999: JWKS de Privy, PostgREST/Storage de Supabase, API REST de Privy y RPC de Solana (getTransaction, etc.).
 import http from 'node:http';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
-import { getAddressDecoder, getAddressEncoder, getTransactionDecoder, getCompiledTransactionMessageDecoder } from '@solana/kit';
+import { getBase58Decoder, getAddressDecoder, getAddressEncoder, getTransactionDecoder, getCompiledTransactionMessageDecoder } from '@solana/kit';
 
 const { publicKey, privateKey } = await generateKeyPair('ES256');
 const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'ES256', use: 'sig' };
@@ -28,6 +28,8 @@ const TABLES = {
   notifications: { id: true, defaults: { read_at: null } },
   referral_codes: { unique: ['user_id'], unique2: ['code'] },
   referrals: { unique: ['referee_id'] },
+  referral_payouts: { id: true, defaults: { status: 'pending', signature: null, error: null, confirmed_at: null } },
+  cron_runs: { unique: ['task'] },
 };
 const db = Object.fromEntries(Object.keys(TABLES).map((t) => [t, []]));
 let nextId = 1;
@@ -54,7 +56,7 @@ function jupMock(url, raw, send) {
 
 const matchesFilters = (row, q) => {
   for (const [key, raw] of q.entries()) {
-    if (['select', 'order', 'limit', 'on_conflict'].includes(key)) continue;
+    if (['select', 'order', 'limit', 'offset', 'on_conflict'].includes(key)) continue;
     const [op, ...rest] = raw.split('.'); const val = rest.join('.');
     const cell = String(row[key]); const v = row[key];
     if (op === 'eq' && cell !== val) return false;
@@ -65,9 +67,17 @@ const matchesFilters = (row, q) => {
     const cmp = (x) => (typeof v === 'number' || /^-?\d+(\.\d+)?$/.test(val) ? Number(v) - Number(val) : String(v).localeCompare(val));
     if (op === 'gt' && !(v != null && cmp() > 0)) return false;
     if (op === 'gte' && !(v != null && cmp() >= 0)) return false;
+    if (op === 'lt' && !(v != null && cmp() < 0)) return false;
   }
   return true;
 };
+const VIEWS = {
+  referral_earnings: () => { const by = new Map(); for (const r of db.referrals) { const e = by.get(r.referrer_id) ?? { referrer_id: r.referrer_id, referees: 0, fee_lamports: 0 }; e.referees++; e.fee_lamports += db.trades.filter((t) => t.user_id === r.referee_id).reduce((a, t) => a + Number(t.fee_lamports), 0); by.set(r.referrer_id, e); } return [...by.values()]; },
+  referral_paid: () => { const by = new Map(); for (const p of db.referral_payouts.filter((x) => x.status !== 'failed')) by.set(p.referrer_id, (by.get(p.referrer_id) ?? 0) + Number(p.amount_lamports)); return [...by].map(([referrer_id, paid_lamports]) => ({ referrer_id, paid_lamports })); },
+  platform_fee_totals: () => { const t = db.trades.filter((x) => Number(x.fee_lamports) > 0); return [{ swaps: t.length, fee_lamports: t.reduce((a, x) => a + Number(x.fee_lamports), 0) }]; },
+};
+const SENT = []; // transacciones enviadas por el cron (base64)
+const RPC = { hotAddress: process.env.HOT_ADDRESS ?? '', hotBalance: 5_000_000_000, sendMode: 'confirm', blockHeight: 1000, confirmed: new Set() };
 const mock = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const send = (code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(body === undefined ? '' : JSON.stringify(body)); };
@@ -82,7 +92,16 @@ const mock = http.createServer(async (req, res) => {
     if (method === 'getMultipleAccounts') return send(200, { jsonrpc: '2.0', id: 1, result: { value: params[0].map((k) => ACCOUNTS[k] ?? null) } });
     if (method === 'getTransaction') return send(200, { jsonrpc: '2.0', id: 1, result: txs.get(params[0]) ?? null });
     if (method === 'getLatestBlockhash') return send(200, { jsonrpc: '2.0', id: 1, result: { value: { blockhash: 'EkSnNWid2cvwEVnVx9aBqawnmiCNiDgp3gUdkDPTKN1N', lastValidBlockHeight: 1234 } } });
-    if (method === 'getBalance') return send(200, { jsonrpc: '2.0', id: 1, result: { value: 5_000_000_000 } });
+    if (method === 'getBalance') return send(200, { jsonrpc: '2.0', id: 1, result: { value: params[0] === RPC.hotAddress ? RPC.hotBalance : 5_000_000_000 } });
+    if (method === 'getBlockHeight') return send(200, { jsonrpc: '2.0', id: 1, result: RPC.blockHeight });
+    if (method === 'sendTransaction') {
+      if (RPC.sendMode === 'error') return send(200, { jsonrpc: '2.0', id: 1, error: { message: 'simulación fallida (prueba)' } });
+      SENT.push(params[0]);
+      const sig = getBase58Decoder().decode(getTransactionDecoder().decode(Buffer.from(params[0], 'base64')).signatures[RPC.hotAddress]);
+      if (RPC.sendMode === 'confirm') RPC.confirmed.add(sig);
+      return send(200, { jsonrpc: '2.0', id: 1, result: sig });
+    }
+    if (method === 'getSignatureStatuses') return send(200, { jsonrpc: '2.0', id: 1, result: { value: params[0].map((sg) => (RPC.confirmed.has(sg) ? { confirmationStatus: 'confirmed', err: null } : null)) } });
     return send(200, { jsonrpc: '2.0', id: 1, error: { message: 'método no simulado' } });
   }
   if (url.pathname.startsWith('/api/v1/users/')) { // API REST de Privy simulada (wallets vinculadas)
@@ -94,13 +113,15 @@ const mock = http.createServer(async (req, res) => {
   if (req.headers.apikey !== 'testkey') return send(401, { message: 'bad key' });
   if (url.pathname.startsWith('/storage/v1/object/avatars/')) return send(200, { Key: 'ok', bytes: raw.length });
   const table = url.pathname.replace('/rest/v1/', '');
-  const rows = db[table]; const cfg = TABLES[table]; if (!rows) return send(404, { code: 'PGRST205' });
+  const view = VIEWS[table]; if (view && req.method !== 'GET') return send(405, {});
+  const rows = view ? view() : db[table]; const cfg = TABLES[table]; if (!rows) return send(404, { code: 'PGRST205' });
   const q = url.searchParams; const body = raw.length ? JSON.parse(raw) : null;
   const prefer = req.headers.prefer ?? '';
   if (req.method === 'GET') {
     let out = rows.filter((r) => matchesFilters(r, q));
     const order = q.get('order'); if (order) { const [col, dir] = order.split('.'); out = out.slice().sort((x, y) => (String(x[col]) < String(y[col]) ? -1 : 1) * (dir === 'desc' ? -1 : 1)); }
     if (table === 'calls') out = out.map((r) => ({ ...r, likes: [{ count: db.likes.filter((l) => l.call_id === r.id).length }] })).sort((x, y) => y.id - x.id);
+    if (q.get('offset')) out = out.slice(Number(q.get('offset')));
     if (q.get('limit')) out = out.slice(0, Number(q.get('limit')));
     return send(200, out);
   }
@@ -109,6 +130,7 @@ const mock = http.createServer(async (req, res) => {
     const made = [];
     for (const it of items) {
       if (table === 'likes' && !db.calls.some((c) => c.id === it.call_id)) return send(409, { code: '23503' });
+      if (table === 'referral_payouts' && (it.status ?? 'pending') === 'pending' && rows.some((r) => r.status === 'pending' && r.referrer_id === it.referrer_id)) return send(409, { code: '23505' });
       if (cfg.unique2 && rows.some((r) => cfg.unique2.every((k) => r[k] === it[k]))) return send(409, { code: '23505' });
       const dup = cfg.unique && rows.find((r) => cfg.unique.every((k) => r[k] === it[k]));
       if (dup) {
@@ -455,6 +477,107 @@ r = await call('/referrals/me', { token: bob }); check('bob figura con referidor
 r = await call('/notifications', { token: alice }); check('alice recibe aviso de nuevo referido', r.json.items.some((n) => n.kind === 'referral'));
 r = await call('/admin/overview', { token: adminTok });
 check('admin ve comisiones de swaps (3 swaps, 0.0059 SOL) y lo que debe a referidores', r.status === 200 && r.json.swapFees.count === 3 && Math.abs(r.json.swapFees.sol - 0.0059) < 1e-12 && r.json.referralOwed[0]?.userId === 'did:privy:alice' && Math.abs(r.json.referralOwed[0].sol - 0.00125) < 1e-12, JSON.stringify({ s: r.json?.swapFees, o: r.json?.referralOwed }));
+
+// ============================ Cron: pagos automáticos, alertas y mantenimiento ============================
+console.log('\n--- Cron: pagos automáticos de referidos ---');
+const CRON = process.env.BASE_CRON; const HOT = process.env.HOT_ADDRESS;
+const lastRun = () => db.cron_runs.find((c) => c.task === 'maintenance')?.last_run_at ?? null;
+let runSeq = 0;
+// El disparo programado devuelve antes de terminar (waitUntil): se espera a que 'maintenance' (la última tarea) deje su latido.
+const runCron = async () => { const before = lastRun(); await new Promise((res) => setTimeout(res, 5)); const rr = await fetch(`${CRON}/__scheduled?cron=*%2F15+*+*+*+*`); await rr.text(); for (let i = 0; i < 400 && lastRun() === before; i++) await new Promise((res) => setTimeout(res, 100)); runSeq++; return rr.status; };
+const sentRows = () => db.referral_payouts.filter((p) => p.status === 'sent');
+const decodeTx = (b64) => { const tx = getTransactionDecoder().decode(Buffer.from(b64, 'base64')); const msg = getCompiledTransactionMessageDecoder().decode(tx.messageBytes); return { tx, msg, keys: msg.staticAccounts }; };
+check('el worker de cron responde al disparo programado', CRON && (await runCron()) === 200);
+r = await call('/referrals/me', { token: alice });
+check('antes del pago: alice tiene 0.00125 SOL pendientes (< mínimo 0.01) y no se paga', r.json.pendingSol > 0.00124 && r.json.paidSol === 0 && SENT.length === 0 && db.referral_payouts.length === 0, JSON.stringify(r.json));
+// Bob genera muchas comisiones: alice (25%) supera el mínimo.
+db.trades.push({ id: 9001, signature: b58(64), user_id: 'did:privy:bob', wallet: BOB_SW, mint: TOK, side: 'buy', token_amount: 1, sol_amount: 16, fee_lamports: 80_000_000, created_at: new Date().toISOString() });
+const owedNow = (5_000_000 + 80_000_000) * 0.25; // 21_250_000 lamports
+RPC.hotBalance = 15_000_000; // 0.015 SOL: tras la reserva (0.01) no alcanza
+await runCron();
+check('wallet de pagos sin fondos: no envía nada', SENT.length === 0 && db.referral_payouts.length === 0, JSON.stringify(db.referral_payouts));
+check('avisa al admin que la wallet de pagos necesita saldo', db.notifications.some((n) => n.user_id === 'did:privy:admin' && n.kind === 'system' && /poco saldo/.test(n.title) && n.body.includes(HOT)), JSON.stringify(db.notifications.filter((n) => n.kind === 'system')));
+await runCron();
+check('el aviso al admin no se duplica en 24 h', db.notifications.filter((n) => n.kind === 'system' && /poco saldo/.test(n.title)).length === 1);
+
+RPC.hotBalance = 5_000_000_000; RPC.sendMode = 'hang';
+await runCron();
+let pr = db.referral_payouts[0];
+check('paga a alice: fila pendiente con firma, monto exacto y wallet de destino', db.referral_payouts.length === 1 && pr.status === 'pending' && pr.referrer_id === 'did:privy:alice' && Number(pr.amount_lamports) === owedNow && pr.wallet === SWAP_W && pr.signature, JSON.stringify(pr));
+const dec = SENT.length ? decodeTx(SENT[0]) : null;
+check('se transmitió 1 transacción firmada por la wallet de pagos (no la tesorería)', SENT.length === 1 && dec.keys[0] === HOT && dec.keys[0] !== TREASURY && dec.tx.signatures[HOT] instanceof Uint8Array, `${SENT.length}`);
+if (dec) {
+  const tr = dec.msg.instructions.find((ix) => dec.keys[ix.programAddressIndex] === '11111111111111111111111111111111');
+  const memo = dec.msg.instructions.find((ix) => dec.keys[ix.programAddressIndex] === 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr');
+  check('la transferencia es de 0.02125 SOL a la wallet de alice', Buffer.from(tr.data).readBigUInt64LE(4) === BigInt(owedNow) && dec.keys[tr.accountIndices[1]] === SWAP_W);
+  check('el memo enlaza el pago con su fila del ledger', Buffer.from(memo.data).toString() === `cleopad:payout:${pr.id}`);
+}
+check('la firma del ledger coincide con la transacción enviada', dec && getBase58Decoder().decode(dec.tx.signatures[HOT]) === pr.signature);
+await runCron();
+check('mientras el pago está pendiente NO se paga de nuevo (idempotente)', SENT.length === 1 && db.referral_payouts.length === 1 && db.referral_payouts[0].status === 'pending');
+RPC.sendMode = 'confirm'; RPC.confirmed.add(pr.signature);
+await runCron();
+check('la conciliación confirma el pago pendiente sin reenviar', SENT.length === 1 && db.referral_payouts[0].status === 'sent' && db.referral_payouts[0].confirmed_at);
+await runCron();
+check('ya pagado: una nueva ejecución no paga otra vez', SENT.length === 1 && db.referral_payouts.length === 1);
+r = await call('/referrals/me', { token: alice });
+check('alice ve lo pagado y 0 pendiente', Math.abs(r.json.paidSol - 0.02125) < 1e-9 && r.json.pendingSol < 1e-9, JSON.stringify(r.json));
+check('alice recibe notificación del pago', db.notifications.some((n) => n.user_id === 'did:privy:alice' && /Recibiste 0,02/.test(n.title)), JSON.stringify(db.notifications.filter((n) => n.user_id === 'did:privy:alice').map((n) => n.title)));
+r = await call('/admin/overview', { token: adminTok });
+check('admin: saldo y dirección de la wallet de pagos', r.json.payouts?.wallet?.address === HOT && r.json.payouts.wallet.balanceSol === 5, JSON.stringify(r.json.payouts?.wallet));
+check('admin: historial de pagos y total pagado', r.json.payouts.history.length === 1 && r.json.payouts.history[0].status === 'sent' && r.json.payouts.history[0].signature === pr.signature && Math.abs(r.json.payouts.paidSol - 0.02125) < 1e-9, JSON.stringify(r.json.payouts?.history));
+check('admin: configuración de topes y estado del cron', r.json.payouts.config.minSol === 0.01 && r.json.payouts.config.maxPerDaySol === 1 && r.json.payouts.cron.some((c) => c.task === 'payouts' && c.ok) && r.json.payouts.cron.some((c) => c.task === 'alerts'), JSON.stringify(r.json.payouts?.cron));
+check('admin: ya no debe nada a alice', !r.json.referralOwed.some((o) => o.userId === 'did:privy:alice'), JSON.stringify(r.json.referralOwed));
+
+// Tope por ejecución (0.25) y por 24 h (1.0)
+db.trades.push({ id: 9002, signature: b58(64), user_id: 'did:privy:bob', wallet: BOB_SW, mint: TOK, side: 'buy', token_amount: 1, sol_amount: 400, fee_lamports: 2_000_000_000, created_at: new Date().toISOString() }); // +0.5 SOL para alice
+await runCron();
+check('tope por ejecución: paga como máximo 0.25 SOL de los 0.5 debidos', sentRows().length === 2 && Number(db.referral_payouts[1].amount_lamports) === 250_000_000, JSON.stringify(db.referral_payouts.map((p) => [p.status, p.amount_lamports])));
+db.trades.push({ id: 9003, signature: b58(64), user_id: 'did:privy:bob', wallet: BOB_SW, mint: TOK, side: 'buy', token_amount: 1, sol_amount: 800, fee_lamports: 4_000_000_000, created_at: new Date().toISOString() }); // +1 SOL
+for (let i = 0; i < 6; i++) await runCron();
+const paid24 = db.referral_payouts.filter((p) => p.status === 'sent').reduce((a, p) => a + Number(p.amount_lamports), 0);
+check('tope diario: nunca más de 1 SOL en 24 h aunque se deba más', paid24 === 1_000_000_000 && SENT.length === db.referral_payouts.length, `${paid24}`);
+r = await call('/referrals/me', { token: alice });
+check('lo que supera el tope queda pendiente para mañana', Math.abs(r.json.pendingSol - 0.52125) < 1e-9 && r.json.paidSol === 1, JSON.stringify(r.json));
+
+// Fallos: rechazo del RPC -> la fila queda pendiente con firma; al expirar el blockhash se marca fallida y no se cobra dos veces
+db.referral_payouts.forEach((p) => { p.created_at = new Date(Date.now() - 2 * 864e5).toISOString(); }); // fuera de la ventana de 24 h
+RPC.sendMode = 'error'; const before = db.referral_payouts.length;
+await runCron();
+const stuck = db.referral_payouts.find((p) => p.status === 'pending');
+check('si el RPC rechaza el envío, queda pendiente con su firma y error (sin duplicar)', db.referral_payouts.length === before + 1 && stuck?.signature && stuck.error, JSON.stringify(stuck));
+await runCron();
+check('mientras tanto no se crea otro pago para alice', db.referral_payouts.length === before + 1);
+RPC.blockHeight = 1000 + 2000; RPC.sendMode = 'confirm';
+await runCron();
+check('al expirar el blockhash sin confirmarse, se marca fallido (y no se cobra dos veces)', db.referral_payouts.find((p) => p.id === stuck.id).status === 'failed' && db.referral_payouts.length === before + 1, JSON.stringify(db.referral_payouts.slice(-1)));
+await runCron();
+check('tras un fallo hay 1 h de espera antes de reintentar a ese referidor', db.referral_payouts.length === before + 1 && SENT.length === before);
+db.referral_payouts.find((p) => p.id === stuck.id).created_at = new Date(Date.now() - 2 * 3600_000).toISOString();
+await runCron();
+check('pasada la espera, reintenta con una fila nueva y se paga', db.referral_payouts.length === before + 2 && db.referral_payouts.at(-1).status === 'sent' && SENT.length === before + 1, JSON.stringify(db.referral_payouts.slice(-1)));
+RPC.blockHeight = 1000;
+
+db.referrals.push({ referee_id: 'did:privy:dave', referrer_id: 'did:privy:carol', code: 'CAROL1', created_at: new Date().toISOString() });
+db.trades.push({ id: 9004, signature: b58(64), user_id: 'did:privy:dave', wallet: wallet(), mint: TOK, side: 'buy', token_amount: 1, sol_amount: 80, fee_lamports: 400_000_000, created_at: new Date().toISOString() });
+db.referral_payouts.push({ id: 7777, referrer_id: 'did:privy:alice', wallet: SWAP_W, amount_lamports: 900_000_000, status: 'sent', signature: null, error: null, created_at: new Date(Date.now() - 3 * 864e5).toISOString(), confirmed_at: null }); // salda lo de alice para aislar el caso
+await runCron();
+check('referidor sin wallet de destino: se omite sin pagar a nadie más', !db.referral_payouts.some((p) => p.referrer_id === 'did:privy:carol') && db.cron_runs.find((c) => c.task === 'payouts').summary.skipped.some((x) => /sin wallet/.test(x)), JSON.stringify(db.cron_runs.find((c) => c.task === 'payouts')?.summary));
+console.log('\n--- Cron: alertas en segundo plano y mantenimiento ---');
+r = await call('/alerts', { method: 'POST', token: bob, body: { mint: LB1, direction: 'above', targetUsd: 2, symbol: 'UNO' } }); const bobAlert = r.json?.id;
+check('bob crea una alerta (LB1 vale $3, sube a $2)', r.status === 201);
+const aBefore = db.notifications.filter((n) => n.user_id === 'did:privy:bob' && n.kind === 'alert').length;
+await runCron();
+check('el cron dispara la alerta de bob sin que abra la app', db.price_alerts.find((a) => a.id === bobAlert).active === false && db.notifications.filter((n) => n.user_id === 'did:privy:bob' && n.kind === 'alert').length === aBefore + 1);
+await runCron();
+check('la alerta no se dispara dos veces', db.notifications.filter((n) => n.user_id === 'did:privy:bob' && n.kind === 'alert').length === aBefore + 1);
+r = await call('/calls', { method: 'POST', token: alice, body: { text: 'sin precio', authorHandle: '@alice', tag: '$UNO', tokenAddress: LB1 } });
+await new Promise((res) => setTimeout(res, 600));
+const lost = db.calls.find((x) => x.id === r.json.id); delete lost.price_at_call;
+db.notifications.push({ id: 99999, user_id: 'did:privy:alice', kind: 'system', title: 'vieja', body: null, read_at: null, created_at: new Date(Date.now() - 61 * 864e5).toISOString() });
+await runCron();
+check('mantenimiento: completa el precio al publicar de una call reciente', Number(lost.price_at_call) === 3, JSON.stringify(lost));
+check('mantenimiento: borra notificaciones de más de 60 días', !db.notifications.some((n) => n.id === 99999));
 
 if (B2) {
   console.log('\n--- Sin TREASURY_WALLET ---');

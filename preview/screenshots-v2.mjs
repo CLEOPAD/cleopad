@@ -56,7 +56,17 @@ const overview = {
 
 const MYW = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
 overview.swapFees = { count: 184, lamports: 3.412e9, sol: 3.412 };
-overview.referralOwed = [{ userId: 'did:privy:mia_trader', sol: 0.214 }, { userId: 'did:privy:sol_analista', sol: 0.087 }];
+overview.referralOwed = [{ userId: 'did:privy:mia_trader', sol: 0.0214, earnedSol: 0.31, paidSol: 0.2886 }, { userId: 'did:privy:sol_analista', sol: 0.0087, earnedSol: 0.0087, paidSol: 0 }];
+overview.payouts = {
+  wallet: { address: '2rqtkwvyPJb1tdeVqdyBBiywQd5xUbd533XfjCnk9Mc7', balanceSol: 1.84 },
+  config: { minSol: 0.01, maxPerRunSol: 0.25, maxPerDaySol: 1, reserveSol: 0.01, shareBps: 2500 }, paidSol: 0.4121,
+  cron: [{ task: 'alerts', lastRunAt: iso(6), ok: true, summary: {} }, { task: 'payouts', lastRunAt: iso(6), ok: true, summary: {} }, { task: 'maintenance', lastRunAt: iso(6), ok: true, summary: {} }],
+  history: [
+    { id: 5, userId: 'did:privy:mia_trader', wallet: '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM', sol: 0.1204, status: 'sent', signature: '5'.repeat(88), error: null, createdAt: iso(21) },
+    { id: 4, userId: 'did:privy:sol_analista', wallet: 'HN7cABqLq46Es1jh92dQQisAq662SmxELLLsHHe4YWrH', sol: 0.0412, status: 'sent', signature: '4'.repeat(88), error: null, createdAt: iso(260) },
+    { id: 3, userId: 'did:privy:k1', wallet: 'GrDMoeqMLFjeXQ24H56S1RLgT4R76jsuWCd6SvXyGPQ5', sol: 0.0125, status: 'failed', signature: '3'.repeat(88), error: 'expiró', createdAt: iso(900) },
+  ],
+};
 const detail = (t, i) => ({ ...t, decimals: 6, holders: [4200, 980, 15300, 140, 2100][i] });
 const safety = {
   [tokens[0].address]: { score: 92, level: 'bajo', jupiterVerified: true, checks: [
@@ -125,7 +135,7 @@ async function setup(browser, { admin = false, slowPortfolio = false } = {}) {
     if (p === '/notifications') return json(route, notifications);
     if (p === '/notifications/read') return json(route, { ok: true });
     if (p === '/alerts') return json(route, alerts);
-    if (p === '/referrals/me') return json(route, { code: 'CLEO7X2K', referredCount: 23, shareBps: 2500, feesGeneratedSol: 1.84, earnedSol: 0.46, hasReferrer: false });
+    if (p === '/referrals/me') return json(route, { code: 'CLEO7X2K', referredCount: 23, shareBps: 2500, feesGeneratedSol: 1.84, earnedSol: 0.46, paidSol: 0.41, pendingSol: 0.05, hasReferrer: false });
     return json(route, { error: 'no simulado' }, 404);
   });
   await page.goto(`http://127.0.0.1:${PORT}/`);
@@ -196,8 +206,10 @@ try {
   ({ context, page } = await setup(browser, { admin: true }));
   await go(page, 'perfil'); await page.waitForSelector('[data-testid="panel-admin"]');
   await page.click('[data-testid="admin-tab-pagos"]'); await page.waitForSelector('[data-testid="admin-swap-fees"]');
-  await page.locator('[data-testid="admin-fee-totals"]').scrollIntoViewIfNeeded(); await page.evaluate(() => window.scrollBy(0, -80)); await page.waitForTimeout(300);
-  await shot(page, '16-admin-comisiones-trading-y-referidos');
+  await page.locator('[data-testid="admin-swap-fees"]').scrollIntoViewIfNeeded(); await page.evaluate(() => window.scrollBy(0, -80)); await page.waitForTimeout(300);
+  await shot(page, '16-admin-pagos-automaticos-y-wallet');
+  await page.locator('[data-testid="payout-history"]').scrollIntoViewIfNeeded(); await page.evaluate(() => window.scrollBy(0, -300)); await page.waitForTimeout(300);
+  await shot(page, '16b-admin-historial-de-pagos');
   await context.close();
 
   ({ context, page } = await setup(browser, { slowPortfolio: true }));

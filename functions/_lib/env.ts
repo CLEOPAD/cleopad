@@ -41,6 +41,21 @@ export interface Env {
   SWAP_FEE_BPS?: string;
   /** Parte de la comisión de swaps que se acredita al referidor, en bps de la comisión (2500 = 25%). */
   REFERRAL_SHARE_BPS?: string;
+  // ---- Pagos automáticos de referidos (wallet caliente; NO es la tesorería) ----
+  /** Secret (solo en el cron): clave de la wallet de pagos, base64 de 64 bytes (semilla+pública) o JSON [..64 bytes..]. */
+  PAYOUT_WALLET_SECRET?: string;
+  /** Dirección pública de la wallet de pagos (no secreta): el panel admin la usa para mostrar saldo. */
+  PAYOUT_WALLET_ADDRESS?: string;
+  /** Mínimo a pagar a un referidor, en SOL. Por defecto 0.01. */
+  PAYOUT_MIN_SOL?: string;
+  /** Tope por ejecución del cron, en SOL. Por defecto 0.25. */
+  PAYOUT_MAX_SOL_PER_RUN?: string;
+  /** Tope en 24 h móviles, en SOL. Por defecto 1. */
+  PAYOUT_MAX_SOL_PER_DAY?: string;
+  /** SOL que la wallet de pagos nunca gasta (renta + comisiones de red). Por defecto 0.01. */
+  PAYOUT_RESERVE_SOL?: string;
+  /** Cuánto espera el cron la confirmación de cada pago antes de dejarlo a la conciliación (ms). Por defecto 20000. */
+  PAYOUT_CONFIRM_WAIT_MS?: string;
   /** Solo pruebas locales: base alternativa de DexScreener. */
   DEXSCREENER_API_URL?: string;
 }
