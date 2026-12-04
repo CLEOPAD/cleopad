@@ -9,6 +9,7 @@ import { PriceChart } from '@/components/chart';
 import { TokenLogo } from '@/components/coin';
 import { copyText, shareLink } from '@/lib/push';
 import { useTokenDetail } from '@/lib/api-v2';
+import { useLiveToken } from '@/lib/live-price';
 import { LaunchCard, LaunchedBadge } from '@/components/launchpad';
 import { useLaunchToken } from '@/lib/api-dbc';
 import { isMajor } from '@/lib/majors';
@@ -28,10 +29,24 @@ export function TokenSheet({ token: tokenIn, onClose }: { token: MarketToken | n
   const detail = useTokenDetail(tokenIn && !tokenIn.priceUsd ? tokenIn.address : null);
   const isLaunched = Boolean(tokenIn && (tokenIn.launchpad || launchedTokens.has(tokenIn.address)));
   const launch = useLaunchToken(isLaunched && tokenIn ? tokenIn.address : null);
+  const curveHint = launch.data?.launchpad ?? tokenIn?.launchpad ?? null;
+  const live = useLiveToken(tokenIn?.address ?? null, {
+    pair: tokenIn?.pairAddress || null,
+    pool: curveHint && !curveHint.migrated ? curveHint.pool : null,
+    enabled: Boolean(tokenIn) && view === 'trade',
+  });
   if (!tokenIn) return null;
-  const token: MarketToken = detail.data && !tokenIn.priceUsd ? { ...tokenIn, ...detail.data, imageUrl: detail.data.imageUrl ?? tokenIn.imageUrl } : tokenIn;
+  const base: MarketToken = detail.data && !tokenIn.priceUsd ? { ...tokenIn, ...detail.data, imageUrl: detail.data.imageUrl ?? tokenIn.imageUrl } : tokenIn;
+  const token: MarketToken = {
+    ...base,
+    priceUsd: live.priceUsd ?? base.priceUsd,
+    change24h: live.change24h ?? base.change24h,
+    volume24h: live.volume24h ?? base.volume24h,
+    liquidityUsd: live.liquidityUsd ?? base.liquidityUsd,
+    marketCap: live.marketCap ?? base.marketCap,
+  };
   const verified = verifiedTokens.has(token.address);
-  const curve = launch.data?.launchpad ?? token.launchpad ?? null;
+  const curve = curveHint;
 
   const toggle = async () => {
     setBusy(true);
@@ -77,13 +92,13 @@ export function TokenSheet({ token: tokenIn, onClose }: { token: MarketToken | n
         {view === 'chat' ? <TokenChat mint={token.address} /> : <>
         {verified && <p className="mt-4 flex items-center gap-2 rounded-xl border border-sky-300/25 bg-sky-300/10 p-3 text-xs font-semibold text-sky-200"><BadgeCheck size={15} /> {isMajor(token.address) ? "Activo principal de Solana · datos de CoinGecko." : "Token verificado por CLEOPAD."}</p>}
         <div className="mt-4 grid grid-cols-2 gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
-          <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Precio</p><p className="mt-1 font-mono text-sm text-zinc-100">${token.priceUsd.toLocaleString('en-US', { maximumSignificantDigits: 6 })}</p></div>
+          <div><p className="flex items-center gap-1.5 text-[9px] uppercase tracking-wider text-zinc-600">Precio{live.live && <span className="inline-flex items-center gap-1 rounded-full border border-lime-300/30 bg-lime-300/10 px-1.5 py-0.5 text-[8px] font-bold tracking-wider text-lime-300" data-testid="token-live"><span className="size-1.5 animate-pulse rounded-full bg-lime-300" />EN VIVO</span>}</p><p className="mt-1 font-mono text-sm text-zinc-100">${token.priceUsd.toLocaleString('en-US', { maximumSignificantDigits: 6 })}</p></div>
           <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Cambio 24h</p><p className={`mt-1 font-mono text-sm ${token.change24h >= 0 ? 'text-lime-300' : 'text-red-300'}`}>{token.change24h >= 0 ? '+' : ''}{token.change24h.toFixed(2)}%</p></div>
           <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Volumen 24h</p><p className="mt-1 font-mono text-sm text-zinc-100">{usd(token.volume24h)}</p></div>
           <div><p className="text-[9px] uppercase tracking-wider text-zinc-600">Liquidez</p><p className="mt-1 font-mono text-sm text-zinc-100">{usd(token.liquidityUsd)}</p></div>
         </div>
         {isLaunched && <LaunchCard mint={token.address} />}
-        <PriceChart mint={token.address} pair={token.pairAddress || null} />
+        <PriceChart mint={token.address} pair={live.pair || token.pairAddress || null} live={live} />
         <TradePanel token={token} curve={curve} />
         <SafetyCard mint={token.address} />
         <AlertForm token={token} />

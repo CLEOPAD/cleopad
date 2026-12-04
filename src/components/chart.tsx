@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { useChart, type Candle, type Frame } from '@/lib/api-v3';
+import { applyLiveCandle, type LiveQuote } from '@/lib/live-price';
 
 const FRAMES: { id: Frame; label: string }[] = [
   { id: '1m', label: '1m' }, { id: '5m', label: '5m' }, { id: '15m', label: '15m' },
@@ -42,13 +43,13 @@ function smoothLine(pts: { x: number; y: number }[]): string {
   return d;
 }
 
-export function PriceChart({ mint, pair }: { mint: string; pair: string | null }) {
+export function PriceChart({ mint, pair, live }: { mint: string; pair: string | null; live?: LiveQuote }) {
   const [pref] = useState(readPref);
   const [tf, setTf] = useState<Frame>(pref.tf);
   const [mode, setMode] = useState<Mode>(pref.mode);
   const [hover, setHover] = useState<number | null>(null);
   const q = useChart(mint, pair || null, tf);
-  const candles: Candle[] = q.data?.candles ?? [];
+  const candles: Candle[] = applyLiveCandle(q.data?.candles ?? [], live?.priceUsd ?? null, live?.at ?? 0, tf);
   const line = mode === 'linea';
   const right = line ? RIGHT : PAD;
 
@@ -93,8 +94,9 @@ export function PriceChart({ mint, pair }: { mint: string; pair: string | null }
   return (
     <div className="mt-4 rounded-2xl border border-zinc-800 bg-[#0b0d0c] p-3" data-testid="chart">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="min-w-0 font-mono text-[10px] text-zinc-500">
+        <div className="flex min-w-0 items-center gap-2 font-mono text-[10px] text-zinc-500">
           {shown ? <><span className="text-zinc-200">${price(shown.c)}</span>{!line && <> · A {price(shown.h)} · B {price(shown.l)}</>} · {when(shown.t, tf)}</> : 'Gráfico'}
+          {live?.live && <span className="inline-flex items-center gap-1 rounded-full border border-lime-300/30 bg-lime-300/10 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-lime-300" data-testid="chart-live"><span className="size-1.5 animate-pulse rounded-full bg-lime-300" />EN VIVO</span>}
         </div>
         <div className="flex shrink-0 rounded-full border border-zinc-800 p-0.5" role="tablist" aria-label="Tipo de gráfico">
           {([['velas', 'Velas'], ['linea', 'Línea']] as const).map(([id, label]) => (
@@ -153,7 +155,7 @@ export function PriceChart({ mint, pair }: { mint: string; pair: string | null }
             {ticks.map((t) => <text key={t.label + t.x} x={Math.min(W - 18, Math.max(14, t.x))} y={H - 3} textAnchor="middle" fill="#52525b" fontSize={7} fontFamily="ui-monospace, monospace">{t.label}</text>)}
           </svg>
         )}
-      <p className="mt-2 text-right text-[9px] tracking-wide text-zinc-600">Datos por CoinGecko</p>
+      <p className="mt-2 text-right text-[9px] tracking-wide text-zinc-600">{live?.live ? (live.source === 'ws' ? 'En vivo · cada operación' : 'En vivo · mercado') : 'Datos por CoinGecko'}</p>
     </div>
   );
 }
