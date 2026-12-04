@@ -41,6 +41,8 @@ export type Call = {
   createdAt: string;
   likeCount: number;
   isLiked: boolean;
+  commentCount?: number;
+  viewCount?: number;
   boosted?: boolean;
   priceAtCall?: number | null;
   tokenSymbol?: string | null;
@@ -180,6 +182,45 @@ export function useUnlikeCall() {
     mutationFn: ({ callId }: { callId: number }) =>
       request<{ callId: number; likeCount: number; isLiked: boolean }>(`/calls/${callId}/like`, { method: 'DELETE' }, 'required'),
   });
+}
+
+export type CallComment = { id: number; userId: string; handle: string; avatarUrl: string | null; isFounder: boolean; message: string; createdAt: string };
+
+export const fetchCall = (id: number) => request<Call>(`/calls/${id}`, {}, 'optional');
+export const fetchCallComments = (id: number) => request<CallComment[]>(`/calls/${id}/comments`);
+export const postCallComment = (id: number, message: string) =>
+  request<CallComment>(`/calls/${id}/comments`, { method: 'POST', body: JSON.stringify({ message }) }, 'required');
+export const deleteCallComment = (callId: number, commentId: number) =>
+  request<{ id: number; deleted: true }>(`/calls/${callId}/comments/${commentId}`, { method: 'DELETE' }, 'required');
+
+export function deviceId(): string {
+  try {
+    const k = 'cleopad:device';
+    let id = localStorage.getItem(k);
+    if (!id || !/^[A-Za-z0-9_-]{16,64}$/.test(id)) {
+      id = crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '').slice(0, 8);
+      localStorage.setItem(k, id);
+    }
+    return id;
+  } catch {
+    return 'anondevice00000000';
+  }
+}
+
+const seenViews = new Set<number>();
+export async function recordCallViewOnce(id: number): Promise<{ viewCount: number; recorded: boolean } | null> {
+  if (seenViews.has(id)) return null;
+  seenViews.add(id);
+  try {
+    return await request<{ callId: number; viewCount: number; recorded: boolean }>(`/calls/${id}/view`, { method: 'POST', body: JSON.stringify({ viewerKey: deviceId() }) }, 'optional');
+  } catch {
+    return null;
+  }
+}
+
+export function callShareUrl(id: number): string {
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://cleopad.pages.dev';
+  return `${origin}/?tab=calls&call=${id}`;
 }
 
 export function useSaveToken() {

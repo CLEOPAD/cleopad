@@ -9,7 +9,6 @@ import {
   Check,
   ChevronRight,
   CircleDollarSign,
-  Copy,
   Flame,
   Heart,
   ImagePlus,
@@ -48,6 +47,7 @@ import {
   useSaveToken,
   useUnlikeCall,
   useUnsaveToken,
+  fetchCall,
   type Call,
   type LaunchDraft,
   type MarketToken,
@@ -86,6 +86,7 @@ import { feedback } from '@/lib/feedback';
 import { PortfolioPage } from '@/components/portfolio';
 import { BuySolButton, BuySolSheet, TopTraders, TraderSheet } from '@/components/traders';
 import { FollowButton, Leaderboard, NotificationsBell, ReferralCapture, ReferralCard, TokenSearch } from '@/components/social';
+import { CallSocial } from '@/components/call-social';
 
 type Tab = 'explorar' | 'lanzar' | 'calls' | 'live' | 'cartera' | 'perfil';
 type CallsFilter = 'all' | 'new' | 'saved';
@@ -343,7 +344,7 @@ function Live({ notify, userId, authenticated }: { notify: (message: string) => 
   </section>;
 }
 
-function Calls({ notify, userId, authenticated }: { notify: (message: string) => void; userId: string | null; authenticated: boolean }) {
+function Calls({ notify, userId, authenticated, focusCallId }: { notify: (message: string) => void; userId: string | null; authenticated: boolean; focusCallId: number | null }) {
   const { user, login } = usePrivy();
   const { verifiedUsers, adminIds, fees, requestPay, wallet: myWallet, openToken, username: myUsername } = useApp();
   const queryClient = useQueryClient();
@@ -366,6 +367,31 @@ function Calls({ notify, userId, authenticated }: { notify: (message: string) =>
     if (filter === 'saved') return Boolean(call.tokenAddress && savedAddresses.has(call.tokenAddress));
     return true;
   }), [callsQuery.data, filter, savedQuery.data]);
+
+  const [focused, setFocused] = useState<Call | null>(null);
+  useEffect(() => {
+    if (!focusCallId) { setFocused(null); return; }
+    if ((callsQuery.data ?? []).some((c) => c.id === focusCallId)) { setFocused(null); return; }
+    let alive = true;
+    fetchCall(focusCallId).then((c) => { if (alive) setFocused(c); }).catch(() => { if (alive) setFocused(null); });
+    return () => { alive = false; };
+  }, [focusCallId, callsQuery.data]);
+
+  useEffect(() => {
+    if (!focusCallId) return;
+    const el = document.querySelector(`[data-testid="card-call-${focusCallId}"]`);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [focusCallId, visibleCalls, focused]);
+
+  const feedCalls = useMemo(() => {
+    if (!focused) return visibleCalls;
+    if (visibleCalls.some((c) => c.id === focused.id)) return visibleCalls;
+    return [focused, ...visibleCalls];
+  }, [visibleCalls, focused]);
+
+  const mints = useMemo(() => [...new Set(feedCalls.map((c) => c.tokenAddress).filter((m): m is string => Boolean(m)))].slice(0, 30), [feedCalls]);
+  const batch = useTokenBatch(mints);
+  const caps = useMemo(() => new Map((batch.data ?? []).map((t) => [t.address, t.marketCap])), [batch.data]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -416,15 +442,6 @@ function Calls({ notify, userId, authenticated }: { notify: (message: string) =>
     }
   };
 
-  const copyCall = async (call: Call) => {
-    try {
-      await navigator.clipboard.writeText(`${call.text}${call.tag ? ` ${call.tag}` : ''}`);
-      notify('Call copiada');
-    } catch {
-      notify('No se pudo copiar al portapapeles');
-    }
-  };
-
   const filters: { id: CallsFilter; label: string; testId: string }[] = [
     { id: 'all', label: 'Todas', testId: 'filter-calls-all' },
     { id: 'new', label: 'Nuevas', testId: 'filter-calls-new' },
@@ -446,7 +463,7 @@ function Calls({ notify, userId, authenticated }: { notify: (message: string) =>
     {view === 'ranking' ? <Leaderboard /> : view === 'traders' ? <TopTraders /> : view === 'following' && !authenticated ? <p className="rounded-2xl border border-zinc-800 p-5 text-center text-sm text-zinc-500">Conecta tu wallet para ver las calls de quienes sigues.</p> : <>
     <div className="flex gap-2 overflow-x-auto pb-1">{filters.map(({ id, label, testId }) => <button key={id} onClick={() => setFilter(id)} className={`rounded-full px-4 py-2 text-xs font-semibold ${filter === id ? 'bg-lime-300 text-zinc-950' : 'border border-zinc-800 text-zinc-500 hover:border-zinc-600 hover:text-zinc-200'}`} data-testid={testId}>{label}</button>)}</div>
     {filter === 'saved' && <p className="text-[10px] text-zinc-600">Muestra calls asociadas a tokens que tienes guardados.</p>}
-    {callsQuery.isLoading ? <MarketSkeleton /> : callsQuery.error ? <MarketError retry={() => void callsQuery.refetch()} message={readableError(callsQuery.error, 'No se pudieron cargar las calls')} /> : visibleCalls.length === 0 ? <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6 text-center" data-testid="calls-empty"><MessageCircle className="mx-auto text-zinc-700" size={23} /><p className="mt-3 text-sm font-semibold text-zinc-300">{filter === 'all' ? 'Sé el primero en publicar' : filter === 'new' ? 'No hay calls nuevas en las últimas 24 horas' : 'Aún no hay calls de tus tokens guardados'}</p>{view === 'following' && <p className="mt-1 text-xs text-zinc-600">Sigue a traders desde el Ranking o desde sus calls.</p>}<p className="mt-1 text-xs text-zinc-600">{filter === 'all' ? 'Comparte una tesis real con la comunidad.' : 'Prueba otro filtro o guarda un token desde Explorar.'}</p></div> : <div className="space-y-3">{visibleCalls.map((call) => <article key={call.id} className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4" data-testid={`card-call-${call.id}`}>
+    {callsQuery.isLoading ? <MarketSkeleton /> : callsQuery.error ? <MarketError retry={() => void callsQuery.refetch()} message={readableError(callsQuery.error, 'No se pudieron cargar las calls')} /> : feedCalls.length === 0 ? <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6 text-center" data-testid="calls-empty"><MessageCircle className="mx-auto text-zinc-700" size={23} /><p className="mt-3 text-sm font-semibold text-zinc-300">{filter === 'all' ? 'Sé el primero en publicar' : filter === 'new' ? 'No hay calls nuevas en las últimas 24 horas' : 'Aún no hay calls de tus tokens guardados'}</p>{view === 'following' && <p className="mt-1 text-xs text-zinc-600">Sigue a traders desde el Ranking o desde sus calls.</p>}<p className="mt-1 text-xs text-zinc-600">{filter === 'all' ? 'Comparte una tesis real con la comunidad.' : 'Prueba otro filtro o guarda un token desde Explorar.'}</p></div> : <div className="space-y-3">{feedCalls.map((call) => <article key={call.id} className={`rounded-2xl border bg-zinc-900/70 p-4 ${focusCallId === call.id ? 'border-lime-300/50 ring-1 ring-lime-300/30' : 'border-zinc-800'}`} data-testid={`card-call-${call.id}`}>
       <div className="flex items-start gap-3"><Avatar src={call.authorAvatar} seed={call.authorId} size={36} founder={Boolean(call.isFounder) || adminIds.has(call.authorId)} className="rounded-full border border-zinc-700" /><div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="max-w-[150px] truncate text-sm font-bold text-zinc-100" data-testid={`call-author-${call.id}`}>{call.authorHandle}</p>{(call.isFounder || adminIds.has(call.authorId)) ? <FounderBadge compact /> : verifiedUsers.has(call.authorId) && <VerifiedBadge size={15} />}{call.boosted && <span className="inline-flex items-center gap-1 rounded-full bg-lime-300/15 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wider text-lime-300" data-testid={`badge-boosted-${call.id}`}><Pin size={9} /> Destacada</span>}<FollowButton userId={call.authorId} /><span className="size-1 rounded-full bg-zinc-700" /><p className="text-[10px] text-zinc-600">{new Date(call.createdAt).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}</p></div>
         <p className="mt-3 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-zinc-300">{call.text}</p>
@@ -454,7 +471,7 @@ function Calls({ notify, userId, authenticated }: { notify: (message: string) =>
         {call.tokenAddress && <button onClick={() => openToken({ address: call.tokenAddress as string, pairAddress: '', name: call.tokenSymbol ?? 'Token', symbol: call.tokenSymbol ?? (call.tag ?? '').replace('$', '') ?? '?', priceUsd: 0, change24h: 0, volume24h: 0, liquidityUsd: 0, marketCap: null, imageUrl: null })} className="ml-2 mt-3 inline-flex items-center gap-1 rounded-md bg-lime-300 px-2 py-1 text-[10px] font-black text-zinc-950" data-testid={`button-trade-call-${call.id}`}><Zap size={11} /> Operar</button>}
         {call.priceAtCall ? <p className="mt-2 text-[10px] text-zinc-600">Precio al publicar: <span className="font-mono text-zinc-400">{formatPrice(call.priceAtCall)}</span></p> : null}
         {call.tokenAddress && <p className="mt-2 font-mono text-[10px] text-zinc-600">{shortAddress(call.tokenAddress, 7, 5)}</p>}
-        <div className="mt-4 flex items-center gap-4 text-zinc-600"><button onClick={() => void toggleLike(call)} disabled={busyCall === call.id} className={`flex items-center gap-1.5 text-[11px] disabled:opacity-50 ${call.isLiked ? 'text-lime-300' : 'hover:text-zinc-200'}`} data-testid={`button-like-${call.id}`}><Heart size={15} fill={call.isLiked ? 'currentColor' : 'none'} />{call.likeCount}</button>{userId && call.authorId === userId && !call.boosted && <button onClick={() => requestPay({ kind: 'boost', title: 'Destacar call', description: 'Tu call aparece fijada arriba del feed durante 7 días.', intentBody: { kind: 'boost', callId: call.id }, submit: ({ wallet, signature }) => boostCall(call.id, { wallet, signature }), onDone: () => void queryClient.invalidateQueries({ queryKey: getGetCallsQueryKey() }) })} disabled={!fees?.configured} className="flex items-center gap-1.5 whitespace-nowrap text-[11px] font-semibold text-lime-300 disabled:cursor-not-allowed disabled:text-zinc-600" data-testid={`button-boost-${call.id}`}><Pin size={14} /> Destacar · {feeLabel(fees, 'boost')}</button>}<button onClick={() => void copyCall(call)} className="ml-auto flex items-center gap-1.5 text-[11px] hover:text-zinc-200" data-testid={`button-share-call-${call.id}`}><Copy size={14} />Compartir</button></div>
+        <CallSocial call={call} busy={busyCall === call.id} onLike={() => void toggleLike(call)} marketCap={call.tokenAddress ? (caps.get(call.tokenAddress) ?? null) : null} autoOpen={focusCallId === call.id} extra={userId && call.authorId === userId && !call.boosted ? <button onClick={() => requestPay({ kind: 'boost', title: 'Destacar call', description: 'Tu call aparece fijada arriba del feed durante 7 días.', intentBody: { kind: 'boost', callId: call.id }, submit: ({ wallet, signature }) => boostCall(call.id, { wallet, signature }), onDone: () => void queryClient.invalidateQueries({ queryKey: getGetCallsQueryKey() }) })} disabled={!fees?.configured} className="flex items-center gap-1.5 whitespace-nowrap text-[11px] font-semibold text-lime-300 disabled:cursor-not-allowed disabled:text-zinc-600" data-testid={`button-boost-${call.id}`}><Pin size={14} /> Destacar · {feeLabel(fees, 'boost')}</button> : null} />
       </div></div>
     </article>)}</div>}
     </>}
@@ -731,9 +748,18 @@ function Profile({ notify, userId }: { notify: (message: string) => void; userId
 }
 
 function AppShell() {
+  const focusCallId = (() => {
+    const q = new URLSearchParams(window.location.search).get('call');
+    const path = window.location.pathname.match(/\/calls\/(\d{1,12})\/?$/);
+    const n = Number(q ?? path?.[1] ?? 0);
+    return Number.isInteger(n) && n > 0 ? n : null;
+  })();
   const [tab, setTabState] = useState<Tab>(() => {
     const q = new URLSearchParams(window.location.search).get('tab');
-    return (['explorar', 'lanzar', 'calls', 'live', 'cartera', 'perfil'] as const).find((t) => t === q) ?? 'explorar';
+    const fromQuery = (['explorar', 'lanzar', 'calls', 'live', 'cartera', 'perfil'] as const).find((t) => t === q);
+    if (fromQuery) return fromQuery;
+    if (focusCallId) return 'calls';
+    return 'explorar';
   });
   const setTab = (next: Tab) => { feedback.tap(); setTabState(next); window.scrollTo({ top: 0 }); };
   const [notice, setNotice] = useState<string | null>(null);
@@ -780,7 +806,7 @@ function AppShell() {
 
   let page;
   if (tab === 'lanzar') page = <LaunchpadPage draft={<Launch notify={notify} userId={userId} authenticated={authenticated} />} />;
-  else if (tab === 'calls') page = <Calls notify={notify} userId={userId} authenticated={authenticated} />;
+  else if (tab === 'calls') page = <Calls notify={notify} userId={userId} authenticated={authenticated} focusCallId={focusCallId} />;
   else if (tab === 'live') page = <Live notify={notify} userId={userId} authenticated={authenticated} />;
   else if (tab === 'cartera') page = <PortfolioPage />;
   else if (tab === 'perfil') page = <Profile notify={notify} userId={userId} />;
@@ -812,7 +838,7 @@ function AppShell() {
 }
 
 function Router() {
-  return <Switch><Route path="/" component={AppShell} /><Route component={NotFound} /></Switch>;
+  return <Switch><Route path="/" component={AppShell} /><Route path="/calls/:id" component={AppShell} /><Route component={NotFound} /></Switch>;
 }
 
 export default function App() {

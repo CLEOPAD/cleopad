@@ -3,14 +3,17 @@
 import { majorOf } from '@/lib/majors';
 
 export type Candle = { t: number; o: number; h: number; l: number; c: number; v: number };
-export type Frame = '5m' | '1h' | '1d';
+export type Frame = '1m' | '5m' | '15m' | '1h' | '4h' | '1d';
 
 const GT = 'https://api.geckoterminal.com/api/v2';
 const CG = 'https://api.coingecko.com/api/v3';
-const FRAMES: Record<Frame, { unit: 'minute' | 'hour' | 'day'; aggregate: number; limit: number; days: number }> = {
-  '5m': { unit: 'minute', aggregate: 5, limit: 96, days: 1 },
-  '1h': { unit: 'hour', aggregate: 1, limit: 96, days: 14 },
-  '1d': { unit: 'day', aggregate: 1, limit: 90, days: 90 },
+const FRAMES: Record<Frame, { unit: 'minute' | 'hour' | 'day'; aggregate: number; limit: number; days: number; step: number }> = {
+  '1m':  { unit: 'minute', aggregate: 1,  limit: 180, days: 1,  step: 60 },
+  '5m':  { unit: 'minute', aggregate: 5,  limit: 96,  days: 1,  step: 300 },
+  '15m': { unit: 'minute', aggregate: 15, limit: 96,  days: 1,  step: 900 },
+  '1h':  { unit: 'hour',   aggregate: 1,  limit: 96,  days: 14, step: 3600 },
+  '4h':  { unit: 'hour',   aggregate: 4,  limit: 90,  days: 30, step: 14400 },
+  '1d':  { unit: 'day',    aggregate: 1,  limit: 90,  days: 90, step: 86400 },
 };
 
 async function getJson(url: string): Promise<unknown | null> {
@@ -73,7 +76,7 @@ async function resolvePool(mint: string): Promise<string | null> {
 async function coingeckoChart(mint: string, tf: Frame): Promise<Candle[]> {
   const f = FRAMES[tf];
   const major = majorOf(mint);
-  if (major && tf !== '5m') {
+  if (major && (tf === '4h' || tf === '1d')) {
     const rows = await getJson(`${CG}/coins/${major.coingeckoId}/ohlc?vs_currency=usd&days=${f.days}`);
     const candles = parseOhlc(rows);
     if (candles.length >= 2) return candles;
@@ -88,8 +91,7 @@ async function coingeckoChart(mint: string, tf: Frame): Promise<Candle[]> {
   const points = prices
     .filter((r) => r.length >= 2 && Number.isFinite(r[0]) && Number.isFinite(r[1]))
     .map(([ms, p]) => ({ t: Math.floor(ms / 1000), p, v: vols.get(ms) ?? 0 }));
-  const step = tf === '5m' ? 300 : tf === '1h' ? 3600 : 86400;
-  return bucketPrices(points, step);
+  return bucketPrices(points, f.step);
 }
 
 export async function fetchCandlesClient(mint: string, pair: string | null, tf: Frame): Promise<Candle[]> {

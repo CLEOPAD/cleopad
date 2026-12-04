@@ -13,7 +13,7 @@ import { BASE58, RESERVED_MSG, isReservedName, json, limitRecent, readJson, sha,
 import { founderIdsOf, profilesOf, publicAuthor, publicHandle } from '../_lib/public-profile';
 import { enrichCall, followingOf, routeV2 } from '../_lib/routes-v2';
 import { routeV3 } from '../_lib/routes-v3';
-import { routeV4 } from '../_lib/routes-v4';
+import { cleanChat, routeV4 } from '../_lib/routes-v4';
 import { MAJOR_MINTS } from '../_lib/majors';
 import { routeDbc } from '../_lib/routes-dbc';
 import { hotWalletBalance, owedByReferrer, payoutAddress, payoutConfig } from '../_lib/payouts';
@@ -31,6 +31,8 @@ type CallRow = {
   price_at_call?: number | string | null;
   token_symbol?: string | null;
   likes?: { count: number }[];
+  call_comments?: { count: number }[];
+  call_views?: { count: number }[];
 };
 
 const CALL_COLUMNS = 'id,author_id,author_handle,wallet,text,tag,token_address,created_at,boosted_until,price_at_call,token_symbol';
@@ -48,6 +50,8 @@ const mapCall = (row: CallRow, isLiked: boolean, author = publicAuthor({ storedH
   createdAt: row.created_at,
   likeCount: row.likes?.[0]?.count ?? 0,
   isLiked,
+  commentCount: row.call_comments?.[0]?.count ?? 0,
+  viewCount: row.call_views?.[0]?.count ?? 0,
   priceAtCall: row.price_at_call == null ? null : Number(row.price_at_call),
   tokenSymbol: row.token_symbol ?? null,
   boosted: Boolean(row.boosted_until && new Date(row.boosted_until).getTime() > Date.now()),
@@ -70,10 +74,42 @@ async function likeCount(db: Supabase, callId: number): Promise<number> {
   return rows[0]?.likes?.[0]?.count ?? 0;
 }
 
+/** Si la migración 012 aún no está aplicada, PostgREST responde 404/PGRST205 y rest() lanza 503. */
+async function tryRest<T>(db: Supabase, path: string, init?: { method?: string; body?: unknown; prefer?: string }): Promise<T | null> {
+  try { return await db.rest<T>(path, init); }
+  catch (e) { if (e instanceof HttpError && e.status === 503) return null; throw e; }
+}
+
+async function socialCounts(db: Supabase, ids: number[]): Promise<Map<number, { comments: number; views: number }>> {
+  const out = new Map<number, { comments: number; views: number }>();
+  if (!ids.length) return out;
+  const rows = await tryRest<{ id: number; call_comments?: { count: number }[]; call_views?: { count: number }[] }[]>(
+    db, `calls?select=id,call_comments(count),call_views(count)&id=in.(${ids.join(',')})`,
+  );
+  if (rows) for (const r of rows) out.set(r.id, { comments: r.call_comments?.[0]?.count ?? 0, views: r.call_views?.[0]?.count ?? 0 });
+  return out;
+}
+
+async function mapCallRow(db: Supabase, env: Env, row: CallRow, userId: string | null) {
+  let isLiked = false;
+  if (userId) {
+    const mine = await db.rest<{ call_id: number }[]>(`likes?select=call_id&user_id=eq.${enc(userId)}&call_id=eq.${row.id}&limit=1`);
+    isLiked = mine.length > 0;
+  }
+  const counts = await socialCounts(db, [row.id]);
+  const social = counts.get(row.id);
+  const founders = founderIdsOf(env);
+  const profiles = await profilesOf(db, [row.author_id]);
+  return mapCall(
+    { ...row, call_comments: [{ count: social?.comments ?? 0 }], call_views: [{ count: social?.views ?? 0 }] },
+    isLiked,
+    publicAuthor({ profile: profiles.get(row.author_id), storedHandle: row.author_handle, userId: row.author_id, founderIds: founders }),
+  );
+}
 
 async function route(request: Request, env: Env, segments: string[], waitUntil?: (p: Promise<unknown>) => void): Promise<Response> {
   const method = request.method;
-  const [a, b, c] = segments;
+  const [a, b, c, d] = segments;
 
   if (a === 'healthz' && method === 'GET') {
     return json({ status: 'ok', supabaseConfigured: Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) });
@@ -115,9 +151,13 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
       }
       const founders = founderIdsOf(env);
       const profiles = await profilesOf(db, rows.map((r) => r.author_id));
-      const mapped = rows.map((row) => mapCall(row, liked.has(row.id), publicAuthor({
-        profile: profiles.get(row.author_id), storedHandle: row.author_handle, userId: row.author_id, founderIds: founders,
-      })));
+      const counts = await socialCounts(db, rows.map((r) => r.id));
+      const mapped = rows.map((row) => {
+        const social = counts.get(row.id);
+        return mapCall({ ...row, call_comments: [{ count: social?.comments ?? 0 }], call_views: [{ count: social?.views ?? 0 }] }, liked.has(row.id), publicAuthor({
+          profile: profiles.get(row.author_id), storedHandle: row.author_handle, userId: row.author_id, founderIds: founders,
+        }));
+      });
       // Las calls destacadas (boost vigente) van primero; el resto conserva el orden por fecha.
       mapped.sort((x, y) => Number(y.boosted) - Number(x.boosted));
       return json(mapped, 200, { 'cache-control': 'no-store' });
@@ -174,6 +214,80 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
       await db.rest(`likes?call_id=eq.${callId}&user_id=eq.${enc(userId)}`, { method: 'DELETE', prefer: 'return=minimal' });
     }
     return json({ callId, likeCount: await likeCount(db, callId), isLiked: method === 'POST' });
+  }
+
+  if (a === 'calls' && b && /^\d{1,12}$/.test(b) && !c && method === 'GET') {
+    const userId = await verifyPrivyUser(request, env, false);
+    const db = new Supabase(env);
+    const rows = await db.rest<CallRow[]>(`calls?select=${CALL_COLUMNS},likes(count)&id=eq.${b}&limit=1`);
+    if (!rows[0]) throw new HttpError(404, 'Esa call no existe.');
+    return json(await mapCallRow(db, env, rows[0], userId), 200, { 'cache-control': 'no-store' });
+  }
+
+  if (a === 'calls' && b && c === 'view' && /^\d{1,12}$/.test(b) && method === 'POST') {
+    const userId = await verifyPrivyUser(request, env, false);
+    const callId = Number(b);
+    const body = await readJson(request).catch(() => ({} as Record<string, unknown>));
+    const raw = typeof body.viewerKey === 'string' ? body.viewerKey.trim() : '';
+    const viewerKey = userId || raw;
+    if (!viewerKey || viewerKey.length < 8 || viewerKey.length > 80 || !/^[A-Za-z0-9_.:-]+$/.test(viewerKey)) {
+      throw new HttpError(400, 'Falta el identificador de visita.');
+    }
+    const db = new Supabase(env);
+    const exists = await db.rest<{ id: number }[]>(`calls?select=id&id=eq.${callId}&limit=1`);
+    if (!exists[0]) throw new HttpError(404, 'Esa call no existe.');
+    const inserted = await tryRest<unknown[]>(db, 'call_views?on_conflict=call_id,viewer_key', {
+      method: 'POST', prefer: 'resolution=ignore-duplicates,return=representation',
+      body: { call_id: callId, viewer_key: viewerKey },
+    });
+    if (inserted === null) return json({ callId, viewCount: 0, recorded: false });
+    const counts = await socialCounts(db, [callId]);
+    return json({ callId, viewCount: counts.get(callId)?.views ?? 0, recorded: Array.isArray(inserted) && inserted.length > 0 });
+  }
+
+  if (a === 'calls' && b && c === 'comments' && /^\d{1,12}$/.test(b)) {
+    const callId = Number(b);
+    const db = new Supabase(env);
+    if (method === 'GET' && !d) {
+      const rows = await tryRest<{ id: number; user_id: string; message: string; created_at: string }[]>(
+        db, `call_comments?select=id,user_id,message,created_at&call_id=eq.${callId}&order=id.asc&limit=120`,
+      );
+      if (!rows) return json([], 200, { 'cache-control': 'no-store' });
+      const profiles = await profilesOf(db, rows.map((r) => r.user_id));
+      const founders = founderIdsOf(env);
+      return json(rows.map((r) => {
+        const au = publicAuthor({ profile: profiles.get(r.user_id), userId: r.user_id, founderIds: founders });
+        return { id: r.id, userId: r.user_id, handle: au.handle, avatarUrl: au.avatarUrl, isFounder: au.isFounder, message: r.message, createdAt: r.created_at };
+      }), 200, { 'cache-control': 'no-store' });
+    }
+    if (method === 'POST' && !d) {
+      const userId = await verifyPrivyUser(request, env, true);
+      const body = await readJson(request);
+      const message = cleanChat(str(body.message, 'mensaje', { min: 1, max: 280 })).slice(0, 280);
+      if (!message) throw new HttpError(400, 'Escribe un comentario.');
+      const exists = await db.rest<{ id: number }[]>(`calls?select=id&id=eq.${callId}&limit=1`);
+      if (!exists[0]) throw new HttpError(404, 'Esa call no existe.');
+      const recent = await tryRest<{ created_at: string }[]>(
+        db, `call_comments?select=created_at&user_id=eq.${enc(userId)}&created_at=gte.${enc(new Date(Date.now() - 60_000).toISOString())}&order=created_at.desc&limit=20`,
+      );
+      if (recent === null) throw new HttpError(503, 'Los comentarios se activan en un momento. Prueba de nuevo.');
+      if (recent.length >= 20) throw new HttpError(429, 'Demasiados mensajes. Espera un minuto.');
+      if (recent[0] && Date.now() - new Date(recent[0].created_at).getTime() < 3000) throw new HttpError(429, 'Más despacio: un mensaje cada 3 segundos.');
+      const inserted = await tryRest<{ id: number; created_at: string }[]>(db, 'call_comments', {
+        method: 'POST', prefer: 'return=representation', body: { call_id: callId, user_id: userId, message },
+      });
+      if (!inserted?.[0]) throw new HttpError(503, 'Los comentarios se activan en un momento. Prueba de nuevo.');
+      const profiles = await profilesOf(db, [userId]);
+      const au = publicAuthor({ profile: profiles.get(userId), userId, founderIds: founderIdsOf(env) });
+      return json({ id: inserted[0].id, userId, handle: au.handle, avatarUrl: au.avatarUrl, isFounder: au.isFounder, message, createdAt: inserted[0].created_at }, 201);
+    }
+    if (method === 'DELETE' && d && /^\d{1,12}$/.test(d)) {
+      const userId = await verifyPrivyUser(request, env, true);
+      if (!(await isAdminUser(userId, env, request))) throw new HttpError(403, 'Solo el equipo puede borrar comentarios.');
+      const deleted = await tryRest(db, `call_comments?id=eq.${d}&call_id=eq.${callId}`, { method: 'DELETE', prefer: 'return=minimal' });
+      if (deleted === null) throw new HttpError(503, 'Los comentarios se activan en un momento. Prueba de nuevo.');
+      return json({ id: Number(d), deleted: true });
+    }
   }
 
   // ---- Tokens guardados ----

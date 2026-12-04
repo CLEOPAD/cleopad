@@ -21,7 +21,7 @@ export async function routeV3(request: Request, env: Env, segments: string[]): P
     const tf = url.searchParams.get('tf') ?? '1h';
     if (!B58.test(b)) throw new HttpError(400, 'Token no válido.');
     if (pair && !B58.test(pair)) throw new HttpError(400, 'Token o par no válido.');
-    if (!FRAMES[tf]) throw new HttpError(400, 'Marco de tiempo no válido (5m, 1h, 1d).');
+    if (!FRAMES[tf]) throw new HttpError(400, 'Marco de tiempo no válido (1m, 5m, 15m, 1h, 4h, 1d).');
     return json({ mint: b, pair: pair || null, tf, candles: await getCandles(env, b, pair || null, tf) }, 200, { 'cache-control': 'public, max-age=20' });
   }
 

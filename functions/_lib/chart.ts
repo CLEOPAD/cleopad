@@ -1,4 +1,4 @@
-// Velas 5m/1h/1d: GeckoTerminal (API on-chain de CoinGecko) con respaldo en api.coingecko.com
+// Velas/línea 1m–1d: GeckoTerminal (API on-chain de CoinGecko) con respaldo en api.coingecko.com
 // (OHLC / market_chart) y, si no hay datos externos, trades propios de un lanzamiento CLEOPAD.
 import type { Env } from './env';
 import { UA_HEADERS } from './market';
@@ -6,10 +6,13 @@ import { Supabase } from './supabase';
 import { cgJson, isMajor, majorOf } from './majors';
 
 export type Candle = { t: number; o: number; h: number; l: number; c: number; v: number };
-export const FRAMES: Record<string, { unit: 'minute' | 'hour' | 'day'; aggregate: number; limit: number; cgDays: number }> = {
-  '5m': { unit: 'minute', aggregate: 5, limit: 96, cgDays: 1 },
-  '1h': { unit: 'hour', aggregate: 1, limit: 96, cgDays: 14 },
-  '1d': { unit: 'day', aggregate: 1, limit: 90, cgDays: 90 },
+export const FRAMES: Record<string, { unit: 'minute' | 'hour' | 'day'; aggregate: number; limit: number; cgDays: number; step: number }> = {
+  '1m':  { unit: 'minute', aggregate: 1,  limit: 180, cgDays: 1,  step: 60 },
+  '5m':  { unit: 'minute', aggregate: 5,  limit: 96,  cgDays: 1,  step: 300 },
+  '15m': { unit: 'minute', aggregate: 15, limit: 96,  cgDays: 1,  step: 900 },
+  '1h':  { unit: 'hour',   aggregate: 1,  limit: 96,  cgDays: 14, step: 3600 },
+  '4h':  { unit: 'hour',   aggregate: 4,  limit: 90,  cgDays: 30, step: 14400 },
+  '1d':  { unit: 'day',    aggregate: 1,  limit: 90,  cgDays: 90, step: 86400 },
 };
 
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -92,8 +95,8 @@ function bucketPrices(points: { t: number; p: number; v: number }[], step: numbe
 async function coingeckoChart(env: Env, mint: string, tf: string): Promise<Candle[]> {
   const f = FRAMES[tf];
   const major = majorOf(mint);
-  // OHLC nativo de CoinGecko (majors): [ms, o, h, l, c]. days=1 ≈ 30 m; 7–90 ≈ 4 h o diarias.
-  if (major && tf !== '5m') {
+  // OHLC nativo de CoinGecko (majors): days=7–30 ≈ 4 h; 90 ≈ diarias. Los marcos cortos van por market_chart.
+  if (major && (tf === '4h' || tf === '1d')) {
     const rows = await cgJson<number[][]>(env, `/coins/${major.coingeckoId}/ohlc?vs_currency=usd&days=${f.cgDays}`, 60);
     if (Array.isArray(rows) && rows.length >= 2) {
       const candles = rows
@@ -114,12 +117,12 @@ async function coingeckoChart(env: Env, mint: string, tf: string): Promise<Candl
   const points = prices
     .filter((r) => r.length >= 2 && Number.isFinite(r[0]) && Number.isFinite(r[1]))
     .map(([ms, p]) => ({ t: Math.floor(ms / 1000), p, v: vols.get(ms) ?? 0 }));
-  const step = tf === '5m' ? 300 : tf === '1h' ? 3600 : 86400;
-  return bucketPrices(points, step);
+  return bucketPrices(points, f.step);
 }
 
 async function tradesChart(env: Env, mint: string, tf: string): Promise<Candle[]> {
-  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return [];
+  const f = FRAMES[tf];
+  if (!f || !env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return [];
   try {
     const db = new Supabase(env);
     const rows = await db.rest<{ price_sol: number | string | null; sol_amount: number | string | null; created_at: string }[]>(
@@ -139,8 +142,7 @@ async function tradesChart(env: Env, mint: string, tf: string): Promise<Candle[]
       const v = Number(r.sol_amount);
       return [{ t, p: priceSol * solUsd, v: Number.isFinite(v) ? v * solUsd : 0 }];
     });
-    const step = tf === '5m' ? 300 : tf === '1h' ? 3600 : 86400;
-    return bucketPrices(points, step);
+    return bucketPrices(points, f.step);
   } catch {
     return [];
   }
