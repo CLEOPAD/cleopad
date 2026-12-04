@@ -4,17 +4,36 @@ import { HttpError } from './env';
 export const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,64}$/;
 export const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8' };
 
+export const SECURITY_HEADERS: Record<string, string> = {
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'x-frame-options': 'DENY',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+  // CSP estricta en JSON de la API (no es un documento). La CSP de la app está en public/_headers (Report-Only + reglas cortas).
+  'content-security-policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+};
+
+export const withSecurityHeaders = (res: Response, extra: Record<string, string> = {}): Response => {
+  const headers = new Headers(res.headers);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (!headers.has(k)) headers.set(k, v);
+  for (const [k, v] of Object.entries(extra)) headers.set(k, v);
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+};
+
 export const json = (data: unknown, status = 200, extra: Record<string, string> = {}) =>
-  new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...extra } });
+  withSecurityHeaders(new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...extra } }));
 
 /** Tope de cuerpo JSON (la imagen de un lanzamiento va en base64: ≤ 900 KB → ~1,2 MB). */
 export const MAX_JSON_BYTES = 2_000_000;
 
-export async function readJson<T extends Record<string, unknown>>(request: Request): Promise<T> {
+export async function readJson<T extends Record<string, unknown>>(request: Request, maxBytes = 64_000): Promise<T> {
+  const cap = Math.min(Math.max(1, maxBytes), MAX_JSON_BYTES);
   const declared = Number(request.headers.get('content-length') ?? 0);
-  if (declared > MAX_JSON_BYTES) throw new HttpError(413, 'La petición es demasiado grande.');
+  if (declared > cap) throw new HttpError(413, 'La petición es demasiado grande.');
+  const buf = await request.arrayBuffer();
+  if (buf.byteLength > cap) throw new HttpError(413, 'La petición es demasiado grande.');
   try {
-    const body = await request.json();
+    const body = JSON.parse(new TextDecoder().decode(buf)) as unknown;
     if (body && typeof body === 'object' && !Array.isArray(body)) return body as T;
   } catch {
     /* cae al error de abajo */
@@ -27,7 +46,7 @@ export function str(value: unknown, field: string, { min = 0, max }: { min?: num
     if (min === 0 && (value === undefined || value === null)) return '';
     throw new HttpError(400, `El campo "${field}" es obligatorio.`);
   }
-  const trimmed = value.trim();
+  const trimmed = value.replace(/[\u0000-\u0008\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e]/g, '').trim();
   if (trimmed.length < min) throw new HttpError(400, `El campo "${field}" es obligatorio.`);
   if (trimmed.length > max) throw new HttpError(400, `El campo "${field}" admite como máximo ${max} caracteres.`);
   return trimmed;

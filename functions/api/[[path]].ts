@@ -9,7 +9,8 @@ import { feePlan } from '../_lib/split';
 import { staffOf, type Permission } from '../_lib/roles';
 import { referralShareBps } from '../_lib/jupiter';
 
-import { BASE58, RESERVED_MSG, isReservedName, json, limitRecent, readJson, sha, str } from '../_lib/http';
+import { BASE58, MAX_JSON_BYTES, RESERVED_MSG, isReservedName, json, limitRecent, readJson, sha, str, withSecurityHeaders } from '../_lib/http';
+import { assertNotSpam, enforceRateLimit } from '../_lib/abuse';
 import { founderIdsOf, profilesOf, publicAuthor, publicHandle } from '../_lib/public-profile';
 import { enrichCall, followingOf, routeV2 } from '../_lib/routes-v2';
 import { routeV3 } from '../_lib/routes-v3';
@@ -166,6 +167,7 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
       const userId = await verifyPrivyUser(request, env, true);
       const body = await readJson(request);
       const text = str(body.text, 'texto', { min: 1, max: 500 });
+      await assertNotSpam(request, text);
       const tag = str(body.tag, 'tag', { max: 16 });
       if (tag && !/^\$[A-Za-z0-9]{1,15}$/.test(tag)) throw new HttpError(400, 'El tag debe verse como $TICKER.');
       const tokenAddress = str(body.tokenAddress, 'dirección', { max: 64 });
@@ -265,14 +267,16 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
       const body = await readJson(request);
       const message = cleanChat(str(body.message, 'mensaje', { min: 1, max: 280 })).slice(0, 280);
       if (!message) throw new HttpError(400, 'Escribe un comentario.');
+      await assertNotSpam(request, message);
       const exists = await db.rest<{ id: number }[]>(`calls?select=id&id=eq.${callId}&limit=1`);
       if (!exists[0]) throw new HttpError(404, 'Esa call no existe.');
-      const recent = await tryRest<{ created_at: string }[]>(
-        db, `call_comments?select=created_at&user_id=eq.${enc(userId)}&created_at=gte.${enc(new Date(Date.now() - 60_000).toISOString())}&order=created_at.desc&limit=20`,
+      const recent = await tryRest<{ message: string; created_at: string }[]>(
+        db, `call_comments?select=message,created_at&user_id=eq.${enc(userId)}&created_at=gte.${enc(new Date(Date.now() - 60_000).toISOString())}&order=created_at.desc&limit=20`,
       );
       if (recent === null) throw new HttpError(503, 'Los comentarios se activan en un momento. Prueba de nuevo.');
       if (recent.length >= 20) throw new HttpError(429, 'Demasiados mensajes. Espera un minuto.');
       if (recent[0] && Date.now() - new Date(recent[0].created_at).getTime() < 3000) throw new HttpError(429, 'Más despacio: un mensaje cada 3 segundos.');
+      if (recent[0]?.message === message) throw new HttpError(429, 'Ya enviaste el mismo mensaje. Espera un momento.');
       const inserted = await tryRest<{ id: number; created_at: string }[]>(db, 'call_comments', {
         method: 'POST', prefer: 'return=representation', body: { call_id: callId, user_id: userId, message },
       });
@@ -333,7 +337,7 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
       return json(rows.map(mapDraft), 200, { 'cache-control': 'no-store' });
     }
     if (method === 'POST') {
-      const body = await readJson(request);
+      const body = await readJson(request, MAX_JSON_BYTES);
       const name = str(body.name, 'nombre', { min: 1, max: 48 });
       const symbol = str(body.symbol, 'símbolo', { min: 1, max: 8 }).toUpperCase();
       if (!/^[A-Z0-9]+$/.test(symbol)) throw new HttpError(400, 'El símbolo solo admite letras y números.');
@@ -755,11 +759,13 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, params, wait
   const raw = params.path;
   const segments = (Array.isArray(raw) ? raw : raw ? [raw] : []).map((part) => decodeURIComponent(part));
   try {
-    return await route(request, env, segments, (p) => waitUntil(p));
+    const limited = enforceRateLimit(request, segments);
+    if (limited) return withSecurityHeaders(limited);
+    return withSecurityHeaders(await route(request, env, segments, (p) => waitUntil(p)));
   } catch (error) {
-    if (error instanceof HttpError) return json({ error: error.message }, error.status);
+    if (error instanceof HttpError) return withSecurityHeaders(json({ error: error.message }, error.status, error.status === 429 ? { 'retry-after': '30' } : {}));
     console.error('unhandled', error);
     const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
-    return json({ error: timedOut ? 'El servicio externo tardó demasiado. Inténtalo de nuevo.' : 'Error interno del servidor.' }, timedOut ? 504 : 500);
+    return withSecurityHeaders(json({ error: timedOut ? 'El servicio externo tardó demasiado. Inténtalo de nuevo.' : 'Error interno del servidor.' }, timedOut ? 504 : 500));
   }
 };

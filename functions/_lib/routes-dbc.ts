@@ -3,7 +3,7 @@ import { HttpError, type Env } from './env';
 import { verifyPrivyUser } from './privy';
 import { Supabase } from './supabase';
 import { cached } from './cache';
-import { json, readJson, sha, str } from './http';
+import { json, MAX_JSON_BYTES, readJson, sha, str } from './http';
 import { privyLinkedWallets, isAdminUser } from './admin';
 import { founderIdsOf, profilesOf, publicDisplayName } from './public-profile';
 import { staffOf } from './roles';
@@ -290,7 +290,7 @@ export async function routeDbc(request: Request, env: Env, segments: string[]): 
     const userId = await verifyPrivyUser(request, env, true);
     const db = new Supabase(env);
     requireTreasury(env);
-    const body = await readJson(request);
+    const body = await readJson(request, MAX_JSON_BYTES);
     const token = readTokenInput(body);
     const wallet = await tokenWallet(env, userId, body);
     const devBuyLamports = lamportsOf(body.devBuySol, maxDevBuyLamports(env));
@@ -321,7 +321,7 @@ export async function routeDbc(request: Request, env: Env, segments: string[]): 
   if (a === 'dbc' && b === 'update' && method === 'POST') {
     const userId = await verifyPrivyUser(request, env, true);
     const db = new Supabase(env);
-    const body = await readJson(request);
+    const body = await readJson(request, MAX_JSON_BYTES);
     const mint = str(body.mint, 'mint', { min: 1, max: 64 });
     if (!B58.test(mint)) throw new HttpError(400, 'Moneda no válida.');
     const row = (await db.rest<LaunchRow[]>(`dbc_launches?select=${COLUMNS},edited_at&mint=eq.${enc(mint)}&user_id=eq.${enc(userId)}&status=eq.live&limit=1`))[0] as (LaunchRow & { edited_at?: string | null }) | undefined;
