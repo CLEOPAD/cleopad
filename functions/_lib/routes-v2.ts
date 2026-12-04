@@ -19,6 +19,7 @@ import {
 } from './jupiter';
 import { majorUsdPrices, majorsMatching } from './majors';
 import { notifyFollowersOfBuy } from './routes-v4';
+import { liveTicker } from './live-ticker';
 
 const enc = encodeURIComponent;
 const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -371,6 +372,12 @@ export async function routeV2(request: Request, env: Env, segments: string[]): P
     if (mints.length === 0 || mints.length > 30 || !mints.every((m) => MINT_RE.test(m))) throw new HttpError(400, 'Envía de 1 a 30 mints válidos.');
     const infos = await tokenInfos(env, mints);
     return json(mints.filter((m) => infos.has(m)).map((m) => mapToken(infos.get(m) as JupToken)), 200, { 'cache-control': 'public, max-age=20' });
+  }
+  if (a === 'tokens' && b && MINT_RE.test(b) && c === 'live' && method === 'GET') {
+    const pair = new URL(request.url).searchParams.get('pair');
+    const tick = await liveTicker(env, b, pair);
+    if (!tick) throw new HttpError(404, 'No se encontró precio para ese token.');
+    return json(tick, 200, { 'cache-control': 'no-store' });
   }
   if (a === 'tokens' && b && MINT_RE.test(b) && c === 'safety' && method === 'GET') {
     return json(await tokenSafety(env, b), 200, { 'cache-control': 'public, max-age=60' });

@@ -155,7 +155,7 @@ export function PriceChart({ mint, pair, live }: { mint: string; pair: string | 
             {ticks.map((t) => <text key={t.label + t.x} x={Math.min(W - 18, Math.max(14, t.x))} y={H - 3} textAnchor="middle" fill="#52525b" fontSize={7} fontFamily="ui-monospace, monospace">{t.label}</text>)}
           </svg>
         )}
-      <p className="mt-2 text-right text-[9px] tracking-wide text-zinc-600">{live?.live ? (live.source === 'ws' ? 'En vivo · cada operación' : 'En vivo · mercado') : 'Datos por CoinGecko'}</p>
+      <p className="mt-2 text-right text-[9px] tracking-wide text-zinc-600">{live?.live ? (live.source === 'ws' || live.source === 'chain' ? 'En vivo · cada operación' : 'En vivo · mercado') : 'Datos por CoinGecko'}</p>
     </div>
   );
 }
