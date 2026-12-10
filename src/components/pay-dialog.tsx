@@ -79,7 +79,7 @@ export function PayDialog({ request, onClose }: { request: PayRequest | null; on
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="grid size-10 place-items-center rounded-xl bg-lime-300/15 text-lime-300"><Coins size={19} /></span>
-            <div><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-lime-300">Comisión de plataforma</p><h2 className="text-lg font-black tracking-tight text-zinc-100">{request.title}</h2></div>
+            <div><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-zinc-500">Comisión de plataforma</p><h2 className="text-lg font-bold tracking-tight text-zinc-100">{request.title}</h2></div>
           </div>
           <button onClick={onClose} disabled={busy} className="grid size-8 place-items-center rounded-full text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-40" aria-label="Cerrar" data-testid="button-pay-close"><X size={17} /></button>
         </div>

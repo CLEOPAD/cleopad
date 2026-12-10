@@ -52,12 +52,12 @@ function RecentTrades({ userKey, holdings }: { userKey: string | null; holdings:
       <button key={t.id} onClick={() => i.token && openToken(i.token)} className="flex w-full items-center gap-3 px-3 py-2.5 text-left" data-testid={`trade-${t.id}`}>
         <TokenLogo mint={t.mint} symbol={i.symbol} src={i.icon} size={36} />
         <div className="min-w-0 flex-1"><p className="truncate font-mono text-sm font-bold text-zinc-100">${i.symbol}</p><p className="text-[10px] text-zinc-500">{new Date(t.createdAt).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}</p></div>
-        <div className="text-right"><p className={`text-[11px] font-black uppercase ${buy ? 'text-lime-300' : 'text-red-300'}`}>{buy ? 'Compra' : 'Venta'}</p><p className="font-mono text-[11px] text-zinc-400">{fmtSol(t.solAmount, 3)}</p></div>
+        <div className="text-right"><p className={`text-[11px] font-bold uppercase ${buy ? 'text-lime-300' : 'text-red-300'}`}>{buy ? 'Compra' : 'Venta'}</p><p className="font-mono text-[11px] text-zinc-400">{fmtSol(t.solAmount, 3)}</p></div>
       </button>); })}</div></div>;
 }
 
 function Hero() {
-  return <div><div className="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-cyan-300"><Wallet size={14} /> Tu cartera</div><h1 className="text-4xl font-black leading-[.95] tracking-[-0.06em] text-zinc-100">Tus ganancias,<br /><span className="neon-text">a la vista.</span></h1></div>;
+  return <div><div className="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-500"><Wallet size={14} /> Tu cartera</div><h1 className="text-4xl font-bold leading-[.95] tracking-[-0.06em] text-zinc-100">Tus ganancias,<br /><span className="neon-text">a la vista.</span></h1></div>;
 }
 
 function PortfolioSkeleton() {
@@ -70,11 +70,11 @@ function Summary({ p, onShare }: { p: Portfolio; onShare: () => void }) {
     <div className="neon-card relative overflow-hidden rounded-2xl p-5" data-testid="portfolio-summary">
       <div className="pointer-events-none absolute -right-10 -top-10 size-40 rounded-full bg-fuchsia-500/20 blur-3xl" />
       <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">Valor total</p>
-      <p className="mt-1 font-mono text-3xl font-black text-zinc-50">{fmtUsd(p.totals.valueUsd)}</p>
+      <p className="mt-1 font-mono text-3xl font-bold text-zinc-50">{fmtUsd(p.totals.valueUsd)}</p>
       <p className="mt-1 text-xs text-zinc-500">{fmtSol(p.sol.amount)} · {fmtUsd(p.sol.usd)} en SOL</p>
       <div className="mt-4 flex items-end justify-between border-t border-zinc-800 pt-3">
         <div><p className="text-[10px] uppercase tracking-wider text-zinc-500">PnL total</p><p className={`mt-1 flex items-center gap-1 font-mono text-lg font-bold ${up ? 'text-lime-300' : 'text-red-300'}`}>{up ? <TrendingUp size={16} /> : <TrendingDown size={16} />}{up ? '+' : ''}{fmtSol(p.totals.pnlSol)} <span className="text-xs">{fmtPct(p.totals.pnlPct)}</span></p></div>
-        <button onClick={onShare} className="flex items-center gap-1.5 rounded-xl bg-zinc-100 px-3 py-2 text-xs font-black text-zinc-950" data-testid="button-share-pnl"><Share2 size={13} /> Tarjeta PnL</button>
+        <button onClick={onShare} className="flex items-center gap-1.5 rounded-xl bg-zinc-100 px-3 py-2 text-xs font-bold text-zinc-950" data-testid="button-share-pnl"><Share2 size={13} /> Tarjeta PnL</button>
       </div>
     </div>
   );
@@ -112,18 +112,18 @@ export function PnlCardDialog({ title, pnlSol, pnlPct, pnlUsd, onClose }: { titl
     const draw = () => {
     if (cancelled) return;
     const W = 1200, H = 675; c.width = W; c.height = H;
-    const up = pnlSol >= 0; const accent = up ? '#bef264' : '#f472b6';
+    const up = pnlSol >= 0; const accent = up ? '#bef264' : '#f87171';
     g.fillStyle = '#07070a'; g.fillRect(0, 0, W, H);
-    const grad = g.createRadialGradient(W * 0.85, H * 0.1, 10, W * 0.85, H * 0.1, 700); grad.addColorStop(0, up ? 'rgba(190,242,100,.35)' : 'rgba(244,114,182,.35)'); grad.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = grad; g.fillRect(0, 0, W, H);
+    const grad = g.createRadialGradient(W * 0.85, H * 0.1, 10, W * 0.85, H * 0.1, 700); grad.addColorStop(0, up ? 'rgba(190,242,100,.35)' : 'rgba(248,113,113,.3)'); grad.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = grad; g.fillRect(0, 0, W, H);
     const grad2 = g.createRadialGradient(80, H, 10, 80, H, 600); grad2.addColorStop(0, 'rgba(34,211,238,.25)'); grad2.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = grad2; g.fillRect(0, 0, W, H);
     g.strokeStyle = 'rgba(255,255,255,.05)'; g.lineWidth = 1; for (let x = 0; x < W; x += 48) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); } for (let y = 0; y < H; y += 48) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
     if (logo.complete && logo.naturalWidth > 0) g.drawImage(logo, 70, 58, 68, 68); else { g.fillStyle = '#bef264'; g.beginPath(); g.roundRect(70, 64, 56, 56, 14); g.fill(); }
-    g.fillStyle = '#fafafa'; g.font = '900 44px Outfit, sans-serif'; g.fillText('CLEO', 156, 108); const cw = g.measureText('CLEO').width; g.fillStyle = '#bef264'; g.fillText('PAD', 156 + cw, 108);
-    g.fillStyle = '#a1a1aa'; g.font = '600 34px Outfit, sans-serif'; g.fillText(title, 70, 230);
-    g.shadowColor = accent; g.shadowBlur = 40; g.fillStyle = accent; g.font = '900 150px Outfit, sans-serif';
+    g.fillStyle = '#fafafa'; g.font = '900 44px Inter, sans-serif'; g.fillText('CLEO', 156, 108); const cw = g.measureText('CLEO').width; g.fillStyle = '#bef264'; g.fillText('PAD', 156 + cw, 108);
+    g.fillStyle = '#a1a1aa'; g.font = '600 34px Inter, sans-serif'; g.fillText(title, 70, 230);
+    g.shadowColor = accent; g.shadowBlur = 40; g.fillStyle = accent; g.font = '900 150px Inter, sans-serif';
     g.fillText(pnlPct == null ? `${up ? '+' : ''}${pnlSol.toFixed(3)} SOL` : `${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(1)}%`, 64, 400); g.shadowBlur = 0;
-    g.fillStyle = '#e4e4e7'; g.font = '500 44px "DM Mono", monospace'; g.fillText(`${up ? '+' : ''}${pnlSol.toFixed(4)} SOL  ·  ${up ? '+' : '-'}$${Math.abs(pnlUsd).toFixed(2)}`, 70, 480);
-    g.fillStyle = '#71717a'; g.font = '500 26px Outfit, sans-serif'; g.fillText(code ? `Opera conmigo: ${window.location.host}/?ref=${code}` : 'Opera memecoins de Solana en CLEOPAD', 70, 600);
+    g.fillStyle = '#e4e4e7'; g.font = '500 44px Inter, sans-serif'; g.fillText(`${up ? '+' : ''}${pnlSol.toFixed(4)} SOL  ·  ${up ? '+' : '-'}$${Math.abs(pnlUsd).toFixed(2)}`, 70, 480);
+    g.fillStyle = '#71717a'; g.font = '500 26px Inter, sans-serif'; g.fillText(code ? `Opera conmigo: ${window.location.host}/?ref=${code}` : 'Opera memecoins de Solana en CLEOPAD', 70, 600);
     g.fillText(new Date().toLocaleDateString('es-ES', { dateStyle: 'medium' }), W - 70 - g.measureText(new Date().toLocaleDateString('es-ES', { dateStyle: 'medium' })).width, 600);
     setUrl(c.toDataURL('image/png'));
     };
@@ -151,7 +151,7 @@ export function PnlCardDialog({ title, pnlSol, pnlPct, pnlUsd, onClose }: { titl
         <canvas ref={canvasRef} className="hidden" />
         {url ? <img src={url} alt="Tarjeta de PnL" className="w-full rounded-2xl border border-zinc-800" data-testid="pnl-card-image" /> : <Skeleton className="aspect-[16/9] w-full" />}
         <div className="mt-3 grid grid-cols-3 gap-2">
-          <button onClick={() => void share()} className="flex items-center justify-center gap-1.5 rounded-xl bg-lime-300 py-3 text-xs font-black text-zinc-950" data-testid="button-pnl-share"><Share2 size={14} /> Compartir</button>
+          <button onClick={() => void share()} className="flex items-center justify-center gap-1.5 rounded-xl bg-lime-300 py-3 text-xs font-bold text-zinc-950" data-testid="button-pnl-share"><Share2 size={14} /> Compartir</button>
           <button onClick={() => void copy()} className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 py-3 text-xs font-bold text-zinc-200" data-testid="button-pnl-copy"><ClipboardCopy size={14} /> Copiar</button>
           <a href={url ?? '#'} download="cleopad-pnl.png" className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 py-3 text-xs font-bold text-zinc-200"><Download size={14} /> Descargar</a>
         </div>

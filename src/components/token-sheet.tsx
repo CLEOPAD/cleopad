@@ -92,7 +92,7 @@ export function TokenSheet({ token: tokenIn, onClose }: { token: MarketToken | n
           <button onClick={onClose} className="grid size-8 place-items-center rounded-full text-zinc-500 hover:bg-zinc-800" aria-label="Cerrar"><X size={17} /></button>
         </div>
         <SecurityBadges mint={token.address} />
-        <div className="mt-3 flex gap-1 rounded-2xl border border-zinc-800 bg-zinc-900 p-1" data-testid="token-tabs">{([['trade', 'Operar'], ['chat', 'Chat']] as const).map(([id, label]) => <button key={id} onClick={() => setView(id)} className={`flex-1 rounded-xl py-2 text-xs font-black ${view === id ? 'bg-lime-300 text-zinc-950' : 'text-zinc-500'}`} data-testid={`token-tab-${id}`}>{label}</button>)}</div>
+        <div className="mt-3 flex gap-1 rounded-2xl border border-zinc-800 bg-zinc-900 p-1" data-testid="token-tabs">{([['trade', 'Operar'], ['chat', 'Chat']] as const).map(([id, label]) => <button key={id} onClick={() => setView(id)} className={`flex-1 rounded-xl py-2 text-xs font-bold ${view === id ? 'bg-lime-300 text-zinc-950' : 'text-zinc-500'}`} data-testid={`token-tab-${id}`}>{label}</button>)}</div>
         {view === 'chat' ? <TokenChat mint={token.address} /> : <>
         {verified && <p className="mt-4 flex items-center gap-2 rounded-xl border border-sky-300/25 bg-sky-300/10 p-3 text-xs font-semibold text-sky-200"><BadgeCheck size={15} /> {isMajor(token.address) ? "Activo principal de Solana · datos de CoinGecko." : "Token verificado por CLEOPAD."}</p>}
         <div className="mt-4 grid grid-cols-2 gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
@@ -107,7 +107,7 @@ export function TokenSheet({ token: tokenIn, onClose }: { token: MarketToken | n
         <SafetyCard mint={token.address} />
         <AlertForm token={token} />
         <p className="mt-3 break-all rounded-xl bg-zinc-900 px-3 py-2 font-mono text-[10px] text-zinc-500">{token.address}</p>
-        <button onClick={() => setShareOpen(true)} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-lime-300 py-3 text-sm font-black text-zinc-950" data-testid="button-share-token"><Share2 size={15} /> Compartir ${token.symbol}</button>
+        <button onClick={() => setShareOpen(true)} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-lime-300 py-3 text-sm font-bold text-zinc-950" data-testid="button-share-token"><Share2 size={15} /> Compartir ${token.symbol}</button>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button onClick={() => void copy()} className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 py-3 text-xs font-bold text-zinc-200"><Copy size={14} /> Copiar</button>
           <a href={`https://dexscreener.com/solana/${encodeURIComponent(token.pairAddress || token.address)}`} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 py-3 text-xs font-bold text-lime-300">DexScreener <ArrowUpRight size={14} /></a>

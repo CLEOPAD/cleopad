@@ -13,16 +13,16 @@ const nf = (n: number, d = 2) => new Intl.NumberFormat('es-ES', { maximumFractio
 
 function Shell({ title, kicker, children }: { title: string; kicker: string; children: ReactNode }) {
   return (
-    <div className="min-h-[100dvh] bg-[#0d0d0f] text-zinc-100">
-      <header className="sticky top-0 z-20 border-b border-zinc-800 bg-[#0d0d0f]/95 backdrop-blur">
+    <div className="min-h-[100dvh] bg-[#0A0B0D] text-zinc-100">
+      <header className="sticky top-0 z-20 border-b border-zinc-800 bg-[#0A0B0D]/95 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-[480px] items-center justify-between px-4">
           <a href="/" className="flex items-center gap-1.5 text-xs font-bold text-zinc-400 hover:text-zinc-100" data-testid="info-back"><ArrowLeft size={15} /> Volver</a>
           <a href="/" aria-label="CLEOPAD"><Logo size={28} /></a>
         </div>
       </header>
       <main className="mx-auto max-w-[480px] px-4 pb-16 pt-6">
-        <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-lime-300">{kicker}</p>
-        <h1 className="mt-1 text-[28px] font-black leading-tight tracking-tight">{title}</h1>
+        <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-zinc-500">{kicker}</p>
+        <h1 className="mt-1 text-[28px] font-bold leading-tight tracking-tight">{title}</h1>
         {children}
         <p className="mt-10 border-t border-zinc-900 pt-4 text-center text-[10px] leading-relaxed text-zinc-600">
           CLEOPAD no es consejo financiero. Operar monedas es de alto riesgo y puedes perderlo todo.<br />
@@ -89,9 +89,9 @@ function HowItWorks({ c }: { c: LaunchConfig }) {
       </Faq>
       <Faq q="¿Qué significan las insignias de seguridad?">
         <ul className="list-disc space-y-1.5 pl-5">
-          <li><Strong>Mint quemado ✅:</Strong> nadie puede crear más tokens (la autoridad de mint no existe).</li>
-          <li><Strong>Freeze desactivado ✅:</Strong> nadie puede congelar tu saldo.</li>
-          <li><Strong>LP bloqueada ✅:</Strong> solo para monedas lanzadas en CLEOPAD: la liquidez no se puede retirar.</li>
+          <li><Strong>Mint quemado:</Strong> nadie puede crear más tokens (la autoridad de mint no existe).</li>
+          <li><Strong>Freeze desactivado:</Strong> nadie puede congelar tu saldo.</li>
+          <li><Strong>LP bloqueada:</Strong> solo para monedas lanzadas en CLEOPAD: la liquidez no se puede retirar.</li>
         </ul>
         <p>Se leen de la blockchain en el momento. En ámbar es una advertencia; en gris, <Strong>sin verificar</Strong> (no significa que sea seguro). Ninguna insignia garantiza que el precio suba.</p>
       </Faq>
@@ -153,7 +153,7 @@ export function Transparencia() {
           <Addr label="Tesorería" note="Recibe el excedente de comisiones." address={c.wallets?.treasury} />
           <Addr label="Wallet de pagos" note="Cobra las comisiones de la curva y paga los referidos automáticamente." address={c.wallets?.payout} />
         </div>
-        <h2 className="mt-7 text-base font-black">Tabla de comisiones</h2>
+        <h2 className="mt-7 text-base font-bold">Tabla de comisiones</h2>
         <div className="mt-2 divide-y divide-zinc-800 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900/60" data-testid="fee-table">
           {rows.map(([k, v]) => <div key={k} className="flex items-start justify-between gap-3 px-3.5 py-2.5 text-xs"><span className="text-zinc-400">{k}</span><span className="shrink-0 text-right font-mono font-bold text-zinc-100">{v}</span></div>)}
         </div>

@@ -111,7 +111,7 @@ export function CallSocial({
         </button>
         <span className="flex items-center gap-1.5 text-[11px]" data-testid={`call-views-${call.id}`} title="Vistas"><Eye size={16} />{views}</span>
         {extra}
-        {mc && <span className="ml-auto font-mono text-[11px] font-bold text-lime-300" data-testid={`call-mc-${call.id}`}>{mc} <span className="font-sans font-black tracking-wide">MC</span></span>}
+        {mc && <span className="ml-auto font-mono text-[11px] font-bold text-lime-300" data-testid={`call-mc-${call.id}`}>{mc} <span className="font-sans font-bold tracking-wide">MC</span></span>}
       </div>
       {open && (
         <div className="mt-3 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3" data-testid={`call-thread-${call.id}`}>

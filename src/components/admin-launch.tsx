@@ -87,7 +87,7 @@ export function LaunchAdmin() {
       {d.enabled && (
         <div className="space-y-2 rounded-xl border border-lime-300/20 bg-lime-300/5 p-3">
           <p className="text-[10px] font-bold uppercase tracking-wider text-lime-300">Comisiones del partner por cobrar</p>
-          <p className="font-mono text-xl font-black text-zinc-50" data-testid="admin-claimable">{sol(d.claimableTradingSol + d.claimableCreationSol)}</p>
+          <p className="font-mono text-xl font-bold text-zinc-50" data-testid="admin-claimable">{sol(d.claimableTradingSol + d.claimableCreationSol)}</p>
           <p className="text-[10px] text-zinc-500">Trading {sol(d.claimableTradingSol)} · tarifas de creación {sol(d.claimableCreationSol)} ({d.creationUnclaimed} pools)</p>
           {d.autoClaim
             ? <p className="text-[11px] text-lime-200">El cron las cobra solo y las envía a la tesorería. Este botón es opcional.</p>

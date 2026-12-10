@@ -117,9 +117,9 @@ export function LegalLinks({ className = '' }: { className?: string }) {
 /** Contenido completo (Términos, Aviso de riesgo y Privacidad) para la página /legal. */
 export function LegalBody() {
   return <>
-    <h2 className="mt-5 text-base font-black text-zinc-100">Aviso de riesgo</h2><Riesgos />
-    <h2 className="mt-7 text-base font-black text-zinc-100">Términos de uso</h2><Terminos />
-    <h2 className="mt-7 text-base font-black text-zinc-100">Privacidad</h2><Privacidad />
+    <h2 className="mt-5 text-base font-bold text-zinc-100">Aviso de riesgo</h2><Riesgos />
+    <h2 className="mt-7 text-base font-bold text-zinc-100">Términos de uso</h2><Terminos />
+    <h2 className="mt-7 text-base font-bold text-zinc-100">Privacidad</h2><Privacidad />
   </>;
 }
 

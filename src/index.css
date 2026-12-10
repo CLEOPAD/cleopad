@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Outfit:wght@400;500;600;700;800;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
@@ -18,10 +18,39 @@
   --color-muted-foreground: hsl(var(--muted-foreground));
   --font-sans: var(--app-font-sans);
   --font-mono: var(--app-font-mono);
-  --radius-sm: 0.5rem;
-  --radius-md: 0.75rem;
-  --radius-lg: 1rem;
-  --radius-xl: 1.25rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.625rem;  /* botones e inputs: 10px */
+  --radius-2xl: 0.875rem; /* tarjetas: 14px */
+  --radius-3xl: 1.25rem;  /* hojas y modales */
+}
+
+/* ───────── Sistema de diseño CLEOPAD ─────────
+   Fondo casi negro con superficies en capas, grises fríos, UN acento (lime) y rojo solo para negativos.
+   Se remapean las paletas de Tailwind para que todo el código existente herede los tokens. */
+@theme {
+  --color-zinc-50: #f7f8fa;
+  --color-zinc-100: #eef0f3;
+  --color-zinc-200: #dfe2e7;
+  --color-zinc-300: #c3c8d0;
+  --color-zinc-400: #9aa1ad;
+  --color-zinc-500: #7a818e;
+  --color-zinc-600: #565c68;
+  --color-zinc-700: #2a2e37;
+  --color-zinc-800: #1d2028;
+  --color-zinc-900: #111318;
+  --color-zinc-950: #0a0b0d;
+  /* Acentos decorativos antiguos → neutros (un solo acento: lime) */
+  --color-cyan-200: #dfe2e7; --color-cyan-300: #c3c8d0; --color-cyan-400: #9aa1ad;
+  --color-fuchsia-200: #dfe2e7; --color-fuchsia-300: #c3c8d0; --color-fuchsia-400: #9aa1ad; --color-fuchsia-500: #7a818e;
+  --color-orange-200: #dfe2e7; --color-orange-300: #c3c8d0; --color-orange-400: #9aa1ad;
+  --color-sky-200: #cfe3ff; --color-sky-300: #8ab8ff; --color-sky-500: #3b82f6;
+  --color-red-200: #fecaca; --color-red-300: #f87171; --color-red-400: #f05252;
+  --color-surface: #111318;
+  --color-surface-2: #171a21;
+  --color-line: rgba(255,255,255,.07);
+  --font-mono: 'Inter', ui-sans-serif, system-ui, sans-serif;
 }
 
 :root {
@@ -36,21 +65,36 @@
   --primary-foreground: 240 8% 5%;
   --muted: 240 5% 13%;
   --muted-foreground: 240 4% 57%;
-  --app-font-sans: 'Outfit', sans-serif;
-  --app-font-mono: 'DM Mono', monospace;
+  --app-font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --app-font-mono: 'Inter', ui-sans-serif, system-ui, sans-serif;
   --radius: 0.75rem;
 }
 
 * { box-sizing: border-box; }
-html { background: #0d0d0f; }
+html { background: #0A0B0D; }
 body {
   margin: 0;
   min-width: 320px;
-  background: #0d0d0f;
+  background: #0A0B0D;
   color: #f1f1e9;
   font-family: var(--app-font-sans);
   -webkit-font-smoothing: antialiased;
+  font-feature-settings: 'cv11', 'ss01';
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.005em;
 }
+.font-mono { font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+/* Bordes finos y sutiles: todas las líneas zinc-800/700 pasan a blanco al 7–10 % */
+.border-zinc-800, .divide-zinc-800 > * + *, .border-zinc-800\/60 { border-color: rgba(255,255,255,.07) !important; }
+.border-zinc-700 { border-color: rgba(255,255,255,.10) !important; }
+.border-zinc-900 { border-color: rgba(255,255,255,.05) !important; }
+/* Movimiento: transiciones cortas y respuesta al tocar */
+button, a, [role="tab"], input, textarea, select { transition: background-color .16s ease, border-color .16s ease, color .16s ease, opacity .16s ease, transform .12s ease; }
+button:not(:disabled):active, a:active { transform: scale(.98); }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 2px solid rgba(190,242,100,.7); outline-offset: 2px; }
+input:focus, textarea:focus, select:focus { outline: none; }
+::selection { background: rgba(190,242,100,.25); }
 button, input, textarea, select { font: inherit; }
 button { cursor: pointer; }
 ::-webkit-scrollbar { width: 0; height: 0; }
@@ -69,22 +113,27 @@ button { cursor: pointer; }
 
 @layer utilities {
   .text-balance { text-wrap: balance; }
-  .glass { background: rgba(20,20,23,.82); backdrop-filter: blur(18px); }
+  .glass { background: rgba(10,11,13,.78); backdrop-filter: blur(16px) saturate(140%); -webkit-backdrop-filter: blur(16px) saturate(140%); }
   .scrollbar-hide { scrollbar-width: none; -ms-overflow-style: none; }
   .scrollbar-hide::-webkit-scrollbar { display: none; }
 }
 
 /* ───────── Neón + skeletons ───────── */
 @keyframes shimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
-.skeleton { background: linear-gradient(90deg, #18181b 25%, #27272a 50%, #18181b 75%); background-size: 200% 100%; animation: shimmer 1.4s ease-in-out infinite; }
-.neon-card {
-  background: radial-gradient(120% 120% at 100% 0%, rgba(217,70,239,.10), transparent 55%), radial-gradient(120% 120% at 0% 100%, rgba(34,211,238,.08), transparent 55%), rgba(18,18,22,.9);
-  border: 1px solid rgba(190,242,100,.18);
-  box-shadow: 0 0 0 1px rgba(255,255,255,.02) inset, 0 10px 40px -20px rgba(190,242,100,.25);
-}
-.neon-text { background: linear-gradient(90deg, #bef264, #67e8f9 55%, #f0abfc); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 18px rgba(190,242,100,.25)); }
-.neon-input { background: rgba(9,9,11,.85); border: 1px solid rgba(103,232,249,.22); box-shadow: 0 0 22px -12px rgba(103,232,249,.6); transition: border-color .2s, box-shadow .2s; }
-.neon-input:focus-within { border-color: rgba(103,232,249,.6); box-shadow: 0 0 26px -8px rgba(103,232,249,.7); }
-.quick-btn { border: 1px solid #27272a; color: #d4d4d8; background: #0b0b0e; transition: all .15s; }
-.quick-btn:hover:not(:disabled), .quick-btn.is-active { border-color: rgba(190,242,100,.6); color: #bef264; box-shadow: 0 0 16px -6px rgba(190,242,100,.8); }
-.glow-lime { box-shadow: 0 0 20px rgba(190,242,100,.35); }
+.skeleton { background: linear-gradient(90deg, #14171d 25%, #1d2028 50%, #14171d 75%); background-size: 200% 100%; animation: shimmer 1.4s ease-in-out infinite; }
+.neon-card { background: #111318; border: 1px solid rgba(255,255,255,.07); }
+.neon-text { color: #bef264; }
+.neon-input { background: #111318; border: 1px solid rgba(255,255,255,.08); transition: border-color .16s, background-color .16s; }
+.neon-input:focus-within { border-color: rgba(190,242,100,.45); background: #14171d; }
+.quick-btn { border: 1px solid rgba(255,255,255,.08); color: #c3c8d0; background: #111318; transition: all .15s; }
+.quick-btn:hover:not(:disabled), .quick-btn.is-active { border-color: rgba(190,242,100,.45); color: #bef264; }
+.glow-lime { box-shadow: none; }
+
+/* Componentes base reutilizables */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; border-radius: 10px; font-weight: 700; font-size: .8125rem; padding: .7rem 1rem; }
+.btn-primary { background: #bef264; color: #0a0b0d; } .btn-primary:hover:not(:disabled) { background: #d4f78f; }
+.btn-secondary { background: #171a21; color: #eef0f3; border: 1px solid rgba(255,255,255,.08); } .btn-secondary:hover:not(:disabled) { background: #1d2028; }
+.btn-ghost { background: transparent; color: #c3c8d0; } .btn-ghost:hover:not(:disabled) { background: rgba(255,255,255,.05); color: #eef0f3; }
+.btn-danger { background: rgba(240,82,82,.12); color: #fca5a5; border: 1px solid rgba(240,82,82,.3); }
+.btn:disabled { opacity: .5; }
+.card { background: #111318; border: 1px solid rgba(255,255,255,.07); border-radius: 14px; }

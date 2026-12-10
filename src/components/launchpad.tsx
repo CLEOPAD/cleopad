@@ -36,11 +36,11 @@ export function CurveProgress({ info, big = false }: { info: Pick<LaunchInfo, 'p
       <div className={`flex items-center justify-between ${big ? 'text-xs' : 'text-[10px]'}`}>
         {graduated
           ? <span className="inline-flex items-center gap-1 rounded-full bg-fuchsia-400/15 px-2 py-0.5 font-bold text-fuchsia-200" data-testid="badge-graduated"><GraduationCap size={big ? 13 : 11} /> Graduado</span>
-          : <span className="font-semibold text-zinc-400">{info.curveComplete ? '🔥 Curva llena · graduando…' : `Curva ${pct}%`}</span>}
+          : <span className="font-semibold text-zinc-400">{info.curveComplete ? 'Curva llena · graduando…' : `Curva ${pct}%`}</span>}
         {!graduated && <span className="font-mono text-zinc-500">{sol(info.quoteReserveSol, 1)} / {sol(info.thresholdSol, 0)}</span>}
       </div>
       <div className={`mt-1 overflow-hidden rounded-full bg-zinc-800 ${big ? 'h-2.5' : 'h-1.5'}`} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-        <div className={`h-full rounded-full transition-all ${graduated ? 'bg-gradient-to-r from-fuchsia-400 to-cyan-300' : 'bg-gradient-to-r from-lime-300 to-cyan-300'}`} style={{ width: `${graduated ? 100 : Math.max(2, pct)}%` }} />
+        <div className={`h-full rounded-full transition-all ${graduated ? 'bg-zinc-300' : 'bg-lime-300'}`} style={{ width: `${graduated ? 100 : Math.max(2, pct)}%` }} />
       </div>
     </div>
   );
@@ -62,11 +62,11 @@ function LaunchRow({ item, solUsd, onOpen }: { item: LaunchToken; solUsd: number
 
 function KingCard({ item, solUsd, onOpen }: { item: LaunchToken; solUsd: number; onOpen: (t: MarketToken) => void }) {
   return (
-    <button onClick={() => onOpen(item)} className="relative w-full overflow-hidden rounded-2xl border border-amber-300/40 bg-gradient-to-br from-amber-300/15 via-zinc-900 to-zinc-900 p-4 text-left" data-testid="launch-king">
-      <div className="mb-3 flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em] text-amber-300"><Crown size={13} /> Rey de la colina</div>
+    <button onClick={() => onOpen(item)} className="relative w-full overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900 p-4 text-left" data-testid="launch-king">
+      <div className="mb-3 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-amber-300"><Crown size={13} /> Rey de la colina</div>
       <div className="flex items-center gap-3">
         <TokenLogo mint={item.address} symbol={item.symbol} src={item.imageUrl} size={58} />
-        <div className="min-w-0 flex-1"><p className="truncate font-mono text-lg font-black text-zinc-50">${item.symbol}</p><p className="truncate text-xs text-zinc-400">{item.name}</p><p className="mt-1 font-mono text-xs text-amber-200">MC {fmtMc(item.launchpad.marketCapSol, solUsd)}</p></div>
+        <div className="min-w-0 flex-1"><p className="truncate font-mono text-lg font-bold text-zinc-50">${item.symbol}</p><p className="truncate text-xs text-zinc-400">{item.name}</p><p className="mt-1 font-mono text-xs text-amber-200">MC {fmtMc(item.launchpad.marketCapSol, solUsd)}</p></div>
       </div>
       <div className="mt-3"><CurveProgress info={item.launchpad} big /></div>
     </button>
@@ -184,7 +184,7 @@ function CreateLaunch({ onDone }: { onDone: (t: LaunchToken) => void }) {
     const text = encodeURIComponent(`Acabo de lanzar $${done.symbol} en CLEOPAD 🚀 Curva de bonding en Solana, liquidez bloqueada para siempre.\n${link}`);
     return (
       <div className="space-y-4 rounded-2xl border border-lime-300/30 bg-lime-300/10 p-5" role="status" data-testid="launch-success">
-        <div className="flex items-center gap-3"><TokenLogo mint={done.address} symbol={done.symbol} src={done.imageUrl} size={56} /><div><p className="text-[10px] font-black uppercase tracking-[0.18em] text-lime-300">¡Lanzada!</p><p className="font-mono text-xl font-black text-zinc-50">${done.symbol}</p></div></div>
+        <div className="flex items-center gap-3"><TokenLogo mint={done.address} symbol={done.symbol} src={done.imageUrl} size={56} /><div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-lime-300">¡Lanzada!</p><p className="font-mono text-xl font-bold text-zinc-50">${done.symbol}</p></div></div>
         <p className="text-sm leading-relaxed text-zinc-300">Tu moneda ya cotiza en la curva. Ganas una parte de las comisiones de trading ({c?.curve.creatorFeePct ?? 30} %) y la puedes cobrar en «Mis monedas».</p>
         <p className="break-all rounded-xl bg-zinc-950/70 px-3 py-2 font-mono text-[10px] text-zinc-400">{done.address}</p>
         <div className="grid grid-cols-2 gap-2">
@@ -246,7 +246,7 @@ function CreateLaunch({ onDone }: { onDone: (t: LaunchToken) => void }) {
         <span>Entiendo que lanzar y operar monedas es de alto riesgo, que las transacciones no se pueden deshacer y acepto los términos. Soy responsable de la imagen y el texto que publico.<LegalLinks className="mt-1" /></span>
       </label>
       {error && <p className="rounded-xl border border-red-400/20 bg-red-400/5 p-3 text-xs leading-relaxed text-red-200" role="alert" data-testid="launch-error">{error}</p>}
-      <button type="submit" disabled={busy || !enabled || !name.trim() || !symbol.trim() || !image || (authenticated && !accepted)} className="flex w-full items-center justify-center gap-2 rounded-xl bg-lime-300 py-4 text-sm font-black text-zinc-950 shadow-[0_0_24px_rgba(190,242,100,.3)] transition hover:bg-lime-200 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none" data-testid="button-launch">
+      <button type="submit" disabled={busy || !enabled || !name.trim() || !symbol.trim() || !image || (authenticated && !accepted)} className="flex w-full items-center justify-center gap-2 rounded-xl bg-lime-300 py-4 text-sm font-bold text-zinc-950 transition hover:bg-lime-200 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none" data-testid="button-launch">
         {busy ? <><LoaderCircle size={16} className="animate-spin" />{PHASE_LABEL[phase]}</> : !authenticated ? <><Wallet size={16} /> Conecta tu wallet para lanzar</> : <><Rocket size={16} /> Lanzar {symbol ? `$${symbol}` : 'moneda'}</>}
       </button>
     </form>
@@ -331,8 +331,8 @@ function MyLaunches({ onCreate }: { onCreate: () => void }) {
   return (
     <div className="space-y-3" data-testid="my-launches">
       <div className="rounded-2xl border border-lime-300/25 bg-lime-300/10 p-4">
-        <p className="text-[10px] font-black uppercase tracking-[0.16em] text-lime-300">Tus comisiones de creador</p>
-        <p className="mt-1 font-mono text-2xl font-black text-zinc-50" data-testid="creator-unclaimed">{sol(total, 4)}</p>
+        <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-lime-300">Tus comisiones de creador</p>
+        <p className="mt-1 font-mono text-2xl font-bold text-zinc-50" data-testid="creator-unclaimed">{sol(total, 4)}</p>
         <button onClick={() => void claim()} disabled={busy || total <= 0} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-lime-300 py-3 text-sm font-bold text-zinc-950 disabled:opacity-40" data-testid="button-claim-creator">{busy ? <LoaderCircle size={15} className="animate-spin" /> : <Coins size={15} />} Cobrar comisiones</button>
       </div>
       {mine.isLoading ? <div className="skeleton h-20 rounded-2xl" /> : items.length ? items.map((it: MyLaunch) => (
@@ -362,8 +362,8 @@ export function LaunchpadPage({ draft }: { draft: React.ReactNode }) {
   return (
     <section className="animate-fade-up space-y-5 pt-2" data-testid="launchpad">
       <div>
-        <div className="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-lime-300"><Rocket size={14} /> Lanzamientos en CLEOPAD</div>
-        <h1 className="text-[34px] font-black leading-[.95] tracking-[-0.06em] text-zinc-100">Lanza tu moneda<br /><span className="text-lime-300">en 1 minuto.</span></h1>
+        <div className="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-500"><Rocket size={14} /> Lanzamientos en CLEOPAD</div>
+        <h1 className="text-[34px] font-bold leading-[.95] tracking-[-0.06em] text-zinc-100">Lanza tu moneda<br /><span className="text-lime-300">en 1 minuto.</span></h1>
         <p className="mt-3 max-w-[330px] text-sm leading-relaxed text-zinc-500">Curva de bonding real en Solana, liquidez bloqueada y comisiones para ti. Hecho para la comunidad hispana.</p>
       </div>
       <div className="flex gap-1 rounded-xl bg-zinc-900 p-1" role="tablist">

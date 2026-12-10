@@ -60,10 +60,10 @@ export function AdminPanel() {
   ];
 
   return (
-    <section className="overflow-hidden rounded-3xl border border-amber-300/40 bg-gradient-to-b from-amber-300/10 via-zinc-900/80 to-zinc-900/80 shadow-[0_0_30px_rgba(251,191,36,.08)]" data-testid="panel-admin">
+    <section className="overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900" data-testid="panel-admin">
       <div className="flex items-center gap-3 border-b border-amber-300/20 px-4 py-4">
         <span className="grid size-10 place-items-center rounded-xl bg-amber-300 text-zinc-950"><Crown size={19} strokeWidth={2.6} /></span>
-        <div><p className="text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">{isMod ? 'Equipo CLEOPAD' : 'Solo para ti'}</p><h2 className="text-lg font-black tracking-tight text-zinc-100">{isMod ? 'Panel de moderación' : 'Panel de administrador'}</h2></div>
+        <div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-300">{isMod ? 'Equipo CLEOPAD' : 'Solo para ti'}</p><h2 className="text-lg font-bold tracking-tight text-zinc-100">{isMod ? 'Panel de moderación' : 'Panel de administrador'}</h2></div>
       </div>
 
       {canFinance && <>
@@ -90,7 +90,7 @@ export function AdminPanel() {
           data.pending.map((r: VerificationRequest) => (
             <article key={r.id} className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-3.5" data-testid={`request-${r.id}`}>
               <div className="flex items-center justify-between gap-2">
-                <span className={`rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${r.kind === 'token' ? 'bg-lime-300/15 text-lime-300' : 'bg-sky-300/15 text-sky-200'}`}>{r.kind === 'token' ? 'Token' : 'Cuenta'}</span>
+                <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider ${r.kind === 'token' ? 'bg-lime-300/15 text-lime-300' : 'bg-sky-300/15 text-sky-200'}`}>{r.kind === 'token' ? 'Token' : 'Cuenta'}</span>
                 <span className="text-[10px] text-zinc-600">{when(r.createdAt)}</span>
               </div>
               <div className="mt-2 flex items-center gap-2.5">{r.kind === 'token' && r.mint && <TokenLogo mint={r.mint} symbol={r.mint.slice(0, 2)} size={34} verified={false} />}<p className="min-w-0 break-all font-mono text-[11px] text-zinc-200">{r.kind === 'token' && r.mint ? r.mint : short(r.userId, 14, 8)}</p></div>
@@ -134,7 +134,7 @@ export function AdminPanel() {
             <p className="flex items-center gap-1.5 text-xs font-bold text-zinc-200"><UserPlus size={14} className="text-fuchsia-300" /> Dar rol de moderador</p>
             <p className="text-[11px] leading-relaxed text-zinc-500">Un moderador puede verificar tokens y cuentas y resolver solicitudes. No ve pagos, finanzas ni puede dar roles.</p>
             <input value={modQuery} onChange={(e) => setModQuery(e.target.value)} placeholder="Usuario, wallet o did:privy:…" className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs text-zinc-100 outline-none focus:border-fuchsia-300" data-testid="input-mod-query" />
-            <button disabled={busy !== null || !modQuery.trim()} className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-fuchsia-300 py-2.5 text-xs font-black text-zinc-950 disabled:opacity-50" data-testid="button-add-mod">{busy === 'mod' ? <LoaderCircle size={14} className="animate-spin" /> : <UserPlus size={14} />} Añadir moderador</button>
+            <button disabled={busy !== null || !modQuery.trim()} className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-fuchsia-300 py-2.5 text-xs font-bold text-zinc-950 disabled:opacity-50" data-testid="button-add-mod">{busy === 'mod' ? <LoaderCircle size={14} className="animate-spin" /> : <UserPlus size={14} />} Añadir moderador</button>
           </form>
           {(data.staff ?? []).length === 0 ? <p className="rounded-xl border border-zinc-800 bg-zinc-950/50 p-4 text-center text-xs text-zinc-500">Aún no tienes moderadores.</p> : (data.staff ?? []).map((m) => (
             <div key={m.userId} className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/70 p-3" data-testid={`mod-${m.userId}`}>
@@ -168,7 +168,7 @@ export function AdminPanel() {
               <p className="mt-3 text-[9px] uppercase tracking-wider text-zinc-500">Historial de pagos</p>
               {data.payouts.history.length === 0 ? <p className="mt-1 text-[11px] text-zinc-600">Aún no se ha pagado a nadie.</p> : <div className="mt-1 space-y-1.5" data-testid="payout-history">{data.payouts.history.slice(0, 8).map((h) => (
                 <div key={h.id} className="flex items-center justify-between gap-2 rounded-lg bg-zinc-900 px-2.5 py-2">
-                  <div className="min-w-0"><p className="font-mono text-[11px] text-zinc-200">{sol(h.sol)} <span className={`ml-1 rounded px-1 py-0.5 text-[8px] font-black uppercase ${h.status === 'sent' ? 'bg-lime-300/15 text-lime-300' : h.status === 'pending' ? 'bg-amber-300/15 text-amber-200' : 'bg-red-400/15 text-red-300'}`}>{h.status === 'sent' ? 'enviado' : h.status === 'pending' ? 'en curso' : 'fallido'}</span></p><p className="truncate font-mono text-[9px] text-zinc-600">{short(h.wallet)} · {when(h.createdAt)}</p></div>
+                  <div className="min-w-0"><p className="font-mono text-[11px] text-zinc-200">{sol(h.sol)} <span className={`ml-1 rounded px-1 py-0.5 text-[8px] font-bold uppercase ${h.status === 'sent' ? 'bg-lime-300/15 text-lime-300' : h.status === 'pending' ? 'bg-amber-300/15 text-amber-200' : 'bg-red-400/15 text-red-300'}`}>{h.status === 'sent' ? 'enviado' : h.status === 'pending' ? 'en curso' : 'fallido'}</span></p><p className="truncate font-mono text-[9px] text-zinc-600">{short(h.wallet)} · {when(h.createdAt)}</p></div>
                   {h.signature && <a href={`https://solscan.io/tx/${h.signature}`} target="_blank" rel="noreferrer" className="flex shrink-0 items-center gap-1 text-[10px] font-bold text-cyan-300">Tx <ArrowUpRight size={11} /></a>}
                 </div>))}</div>}
             </div>

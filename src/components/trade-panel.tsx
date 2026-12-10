@@ -88,7 +88,7 @@ export function TradePanel({ token, curve }: { token: MarketToken; curve?: Launc
     <section className="neon-card mt-4 rounded-2xl p-4" data-testid="trade-panel">
       <div className="flex items-center gap-1 rounded-xl bg-zinc-950 p-1">
         {(['buy', 'sell'] as const).map((s) => (
-          <button key={s} onClick={() => setSide(s)} className={`flex-1 rounded-lg py-2 text-xs font-black uppercase tracking-wider transition ${side === s ? (s === 'buy' ? 'bg-lime-300 text-zinc-950 shadow-[0_0_18px_rgba(190,242,100,.45)]' : 'bg-fuchsia-400 text-zinc-950 shadow-[0_0_18px_rgba(232,121,249,.45)]') : 'text-zinc-500 hover:text-zinc-200'}`} data-testid={`tab-${s}`}>{s === 'buy' ? 'Comprar' : 'Vender'}</button>
+          <button key={s} onClick={() => setSide(s)} className={`flex-1 rounded-lg py-2 text-xs font-bold uppercase tracking-wider transition ${side === s ? (s === 'buy' ? 'bg-lime-300 text-zinc-950' : 'bg-fuchsia-400 text-zinc-950') : 'text-zinc-500 hover:text-zinc-200'}`} data-testid={`tab-${s}`}>{s === 'buy' ? 'Comprar' : 'Vender'}</button>
         ))}
         <button onClick={() => setShowSlip(!showSlip)} className="ml-1 flex items-center gap-1 rounded-lg px-2 py-2 font-mono text-[10px] text-zinc-400 hover:text-zinc-100" aria-label="Ajustar slippage" data-testid="button-slippage"><Settings2 size={13} />{slippageBps / 100}%</button>
       </div>
@@ -126,7 +126,7 @@ export function TradePanel({ token, curve }: { token: MarketToken; curve?: Launc
       {error && <p className="mt-2 flex items-start gap-1.5 text-xs text-red-200" role="alert"><XCircle size={14} className="mt-0.5 shrink-0" />{error}</p>}
       {lastSig && phase === 'done' && <a href={`https://solscan.io/tx/${lastSig}`} target="_blank" rel="noreferrer" className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-lime-300"><CheckCircle2 size={14} /> Swap enviado · ver en Solscan</a>}
       {authenticated && side === 'buy' && solBalance !== null && (solBalance < 0.02 || insufficient) && <button onClick={openBuySol} className="mt-3 w-full rounded-xl border border-lime-300/40 bg-lime-300/10 py-2.5 text-xs font-bold text-lime-300" data-testid="button-buy-sol-low">Saldo bajo · Comprar SOL (P2P)</button>}
-      <button onClick={() => void execute()} disabled={busy || buyClosed || (authenticated && (!quote || insufficient))} className={`mt-3 flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-black transition disabled:cursor-not-allowed disabled:opacity-40 ${side === 'buy' ? 'bg-lime-300 text-zinc-950 shadow-[0_0_24px_rgba(190,242,100,.35)]' : 'bg-fuchsia-400 text-zinc-950 shadow-[0_0_24px_rgba(232,121,249,.35)]'}`} data-testid="button-execute-trade">
+      <button onClick={() => void execute()} disabled={busy || buyClosed || (authenticated && (!quote || insufficient))} className={`mt-3 flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${side === 'buy' ? 'bg-lime-300 text-zinc-950' : 'bg-fuchsia-400 text-zinc-950'}`} data-testid="button-execute-trade">
         {busy ? <><LoaderCircle size={15} className="animate-spin" />{phaseLabel[phase]}</> : !authenticated ? 'Conecta tu wallet para operar' : buyClosed ? 'Curva llena · graduando…' : insufficient ? 'Saldo insuficiente' : side === 'buy' ? `Comprar $${token.symbol}` : `Vender $${token.symbol}`}
       </button>
       <p className="mt-2 text-center text-[9px] leading-relaxed text-zinc-600">{curve && !curve.migrated ? 'Curva de bonding de CLEOPAD (Meteora)' : 'Ruta de Jupiter'} · firmas tú con tu wallet de Privy · comisión {feePct}% incluida en la transacción.</p>
@@ -150,8 +150,8 @@ export function SafetyCard({ mint }: { mint: string }) {
     <section className={`mt-4 rounded-2xl border p-4 ${tone}`} data-testid="safety-card">
       <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-3 text-left">
         {s.level === 'bajo' ? <ShieldCheck size={22} /> : <ShieldAlert size={22} />}
-        <div className="flex-1"><p className="text-[10px] font-bold uppercase tracking-wider opacity-80">Seguridad anti-rug</p><p className="text-sm font-black">Riesgo {s.level}{s.jupiterVerified && <span className="ml-2 rounded bg-cyan-300/15 px-1.5 py-0.5 text-[9px] text-cyan-200">Verificado en Jupiter</span>}</p></div>
-        <span className="font-mono text-3xl font-black" data-testid="safety-score">{s.score ?? '—'}</span>
+        <div className="flex-1"><p className="text-[10px] font-bold uppercase tracking-wider opacity-80">Seguridad anti-rug</p><p className="text-sm font-bold">Riesgo {s.level}{s.jupiterVerified && <span className="ml-2 rounded bg-cyan-300/15 px-1.5 py-0.5 text-[9px] text-cyan-200">Verificado en Jupiter</span>}</p></div>
+        <span className="font-mono text-3xl font-bold" data-testid="safety-score">{s.score ?? '—'}</span>
       </button>
       <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-zinc-800"><div className={`h-full ${bar}`} style={{ width: `${s.score ?? 0}%` }} /></div>
       {open && <ul className="mt-3 space-y-2">{s.checks.map((c) => <li key={c.id} className="flex items-center gap-2 text-[11px] text-zinc-300">{statusIcon[c.status]}<span className="flex-1">{c.label}</span><span className="text-right text-zinc-500">{c.detail}</span></li>)}</ul>}
@@ -185,7 +185,7 @@ export function AlertForm({ token }: { token: MarketToken }) {
       <div className="mt-2 flex gap-2">
         <select value={direction} onChange={(e) => setDirection(e.target.value as 'above' | 'below')} className="rounded-lg border border-zinc-800 bg-zinc-950 px-2 text-xs text-zinc-200 outline-none" aria-label="Dirección"><option value="above">Sube a</option><option value="below">Baja a</option></select>
         <input inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value.replace(/[^0-9.,]/g, ''))} placeholder={`$ (ahora ${fmtUsd(token.priceUsd)})`} className="min-w-0 flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 outline-none focus:border-cyan-300" data-testid="input-alert-target" />
-        <button onClick={() => void save()} disabled={busy} className="rounded-lg bg-cyan-300 px-3 text-xs font-black text-zinc-950 disabled:opacity-50" data-testid="button-create-alert">{busy ? <LoaderCircle size={13} className="animate-spin" /> : 'Crear'}</button>
+        <button onClick={() => void save()} disabled={busy} className="rounded-lg bg-cyan-300 px-3 text-xs font-bold text-zinc-950 disabled:opacity-50" data-testid="button-create-alert">{busy ? <LoaderCircle size={13} className="animate-spin" /> : 'Crear'}</button>
       </div>
       {mine.length > 0 && <ul className="mt-3 space-y-1.5">{mine.map((a) => <li key={a.id} className="flex items-center justify-between rounded-lg bg-zinc-950 px-3 py-1.5 text-[11px] text-zinc-300"><span>{a.direction === 'above' ? '↑ Sube a' : '↓ Baja a'} <span className="font-mono">{fmtUsd(a.targetUsd)}</span></span><button onClick={async () => { await deleteAlert(a.id).catch(() => undefined); void queryClient.invalidateQueries({ queryKey: ['alerts'] }); }} className="text-zinc-600 hover:text-red-300" aria-label="Borrar alerta"><Trash2 size={13} /></button></li>)}</ul>}
       <p className="mt-2 text-[9px] text-zinc-600">Te avisamos en la campana de notificaciones al abrir la app.</p>

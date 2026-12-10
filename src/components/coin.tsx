@@ -32,7 +32,7 @@ function InitialsCircle({ seed, symbol, size }: { seed: string; symbol: string; 
   const h = hash(seed || symbol);
   const a = h % 360, b = (a + 48) % 360;
   return (
-    <span className="grid size-full select-none place-items-center rounded-full font-black text-white"
+    <span className="grid size-full select-none place-items-center rounded-full font-bold text-white"
       style={{ background: `linear-gradient(135deg, hsl(${a} 70% 45%), hsl(${b} 75% 32%))`, fontSize: Math.max(10, size * 0.36), textShadow: '0 1px 2px rgba(0,0,0,.45)' }} aria-hidden="true">
       {initialsOf(symbol)}
     </span>
@@ -42,7 +42,7 @@ function InitialsCircle({ seed, symbol, size }: { seed: string; symbol: string; 
 export function VerifiedDot({ size }: { size: number }) {
   const d = Math.max(12, Math.round(size * 0.38));
   return (
-    <span className="absolute -bottom-0.5 -right-0.5 grid place-items-center rounded-full bg-sky-500 text-white ring-2 ring-[#0d0d0f]" style={{ width: d, height: d }} title="Verificado por CLEOPAD" role="img" aria-label="Verificado" data-testid="logo-verified">
+    <span className="absolute -bottom-0.5 -right-0.5 grid place-items-center rounded-full bg-sky-500 text-white ring-2 ring-[#0A0B0D]" style={{ width: d, height: d }} title="Verificado por CLEOPAD" role="img" aria-label="Verificado" data-testid="logo-verified">
       <Check size={Math.round(d * 0.66)} strokeWidth={4} />
     </span>
   );
@@ -51,7 +51,7 @@ export function VerifiedDot({ size }: { size: number }) {
 /** Mini-logo de CLEOPAD abajo a la izquierda: «Lanzado en CLEOPAD». */
 export function LaunchedDot({ size }: { size: number }) {
   const d = Math.max(14, Math.round(size * 0.4));
-  return <img src="/logo.svg" alt="Lanzado en CLEOPAD" title="Lanzado en CLEOPAD" width={d} height={d} className="absolute -bottom-0.5 -left-0.5 rounded-[5px] ring-2 ring-[#0d0d0f]" style={{ width: d, height: d }} data-testid="logo-launched" />;
+  return <img src="/logo.svg" alt="Lanzado en CLEOPAD" title="Lanzado en CLEOPAD" width={d} height={d} className="absolute -bottom-0.5 -left-0.5 rounded-[5px] ring-2 ring-[#0A0B0D]" style={{ width: d, height: d }} data-testid="logo-launched" />;
 }
 
 export function TokenLogo({ mint, symbol, src, size = 40, verified, launched, className = '' }: { mint?: string | null; symbol: string; src?: string | null; size?: number; verified?: boolean; launched?: boolean; className?: string }) {

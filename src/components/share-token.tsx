@@ -110,7 +110,7 @@ export function ShareTokenDialog({ token, onClose }: { token: MarketToken; onClo
         {url ? <img src={url} alt={`Tarjeta de ${token.symbol}`} className="w-full rounded-2xl border border-zinc-800" data-testid="share-token-image" /> : <div className="aspect-[16/9] w-full animate-pulse rounded-2xl bg-zinc-900" />}
         <p className="mt-2 break-all text-[10px] text-zinc-600">{code ? 'Incluye tu enlace de referido: ' : 'Inicia sesión para incluir tu enlace de referido. '}{code && <span className="font-mono text-zinc-500">{link}</span>}</p>
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <button onClick={() => void share()} disabled={!url} className="col-span-2 flex items-center justify-center gap-1.5 rounded-xl bg-lime-300 py-3 text-sm font-black text-zinc-950 disabled:opacity-50" data-testid="button-share-token-go"><Share2 size={15} /> Compartir</button>
+          <button onClick={() => void share()} disabled={!url} className="col-span-2 flex items-center justify-center gap-1.5 rounded-xl bg-lime-300 py-3 text-sm font-bold text-zinc-950 disabled:opacity-50" data-testid="button-share-token-go"><Share2 size={15} /> Compartir</button>
           <button onClick={() => { void blob().then((b) => { if (b) download(b); }); }} disabled={!url} className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 py-3 text-xs font-bold text-zinc-200 disabled:opacity-50"><Download size={14} /> Descargar</button>
           <button onClick={openX} className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 py-3 text-xs font-bold text-zinc-200" data-testid="button-share-token-x">Publicar en X</button>
         </div>

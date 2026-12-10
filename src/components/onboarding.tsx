@@ -30,10 +30,10 @@ function Welcome() {
       <div data-testid="onboarding-welcome" className="text-center">
         <div className="flex justify-center"><Logo size={44} /></div>
         <div className="mx-auto mt-8 grid size-20 place-items-center rounded-3xl border border-lime-300/30 bg-lime-300/10 text-lime-300"><s.icon size={34} strokeWidth={2.2} /></div>
-        <h2 className="mt-5 text-3xl font-black tracking-[-0.05em] text-zinc-100">{s.title}</h2>
+        <h2 className="mt-5 text-3xl font-bold tracking-[-0.05em] text-zinc-100">{s.title}</h2>
         <p className="mx-auto mt-2 max-w-[300px] text-sm leading-relaxed text-zinc-400">{s.text}</p>
         <div className="mt-6 flex justify-center gap-1.5">{SLIDES.map((_, k) => <span key={k} className={`h-1.5 rounded-full transition-all ${k === i ? 'w-6 bg-lime-300' : 'w-1.5 bg-zinc-700'}`} />)}</div>
-        <button onClick={() => (last ? done() : (feedback.tap(), setI(i + 1)))} className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-lime-300 py-3.5 text-sm font-black text-zinc-950" data-testid="button-welcome-next">{last ? 'Empezar' : 'Siguiente'} <ArrowRight size={16} /></button>
+        <button onClick={() => (last ? done() : (feedback.tap(), setI(i + 1)))} className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-lime-300 py-3.5 text-sm font-bold text-zinc-950" data-testid="button-welcome-next">{last ? 'Empezar' : 'Siguiente'} <ArrowRight size={16} /></button>
         {!last && <button onClick={done} className="mt-2 py-2 text-xs font-semibold text-zinc-500">Saltar</button>}
       </div>
     </Sheet>
@@ -59,12 +59,12 @@ function AvatarStep({ userId, wallet, current, onDone }: { userId: string; walle
   return (
     <Sheet label="Elige tu avatar">
       <div data-testid="onboarding-avatar">
-        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-lime-300">Bienvenido a CLEOPAD</p>
-        <h2 className="mt-1 text-2xl font-black tracking-tight text-zinc-100">Elige tu avatar</h2>
+        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-500">Bienvenido a CLEOPAD</p>
+        <h2 className="mt-1 text-2xl font-bold tracking-tight text-zinc-100">Elige tu avatar</h2>
         <div className="my-4 flex items-center gap-4"><Avatar src={avatar} seed={userId} size={76} className="ring-2 ring-lime-300/60" /><div className="flex-1"><label className="text-[10px] font-bold uppercase tracking-wider text-zinc-500" htmlFor="ob-name">Tu nombre (opcional)</label><input id="ob-name" value={name} onChange={(e) => setName(e.target.value.slice(0, 32))} placeholder="@tu_usuario" className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-sm text-zinc-100 outline-none focus:border-lime-300" data-testid="input-onboarding-name" /></div></div>
         <AvatarPicker value={avatar} onChange={setAvatar} seed={userId} />
         {error && <p className="mt-3 rounded-xl border border-red-400/20 bg-red-400/5 p-2.5 text-xs text-red-200" role="alert">{error}</p>}
-        <button onClick={() => void save()} disabled={busy} className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-lime-300 py-3.5 text-sm font-black text-zinc-950 disabled:opacity-60" data-testid="button-onboarding-save">{busy ? <LoaderCircle size={16} className="animate-spin" /> : null}Continuar</button>
+        <button onClick={() => void save()} disabled={busy} className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-lime-300 py-3.5 text-sm font-bold text-zinc-950 disabled:opacity-60" data-testid="button-onboarding-save">{busy ? <LoaderCircle size={16} className="animate-spin" /> : null}Continuar</button>
         <p className="mt-2 text-center text-[11px] text-zinc-600">Luego puedes cambiarlo o subir tu propia foto en Perfil.</p>
       </div>
     </Sheet>

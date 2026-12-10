@@ -31,12 +31,12 @@ export function TopTraders() {
         : !q.data?.length ? <p className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-5 text-center text-sm text-zinc-500">Aún no hay swaps en esta ventana. Opera una moneda desde CLEOPAD para aparecer aquí.</p>
         : q.data.map((r: TraderRow) => (
           <article key={r.userId} className="flex items-center gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-3.5" data-testid={`trader-${r.rank}`}>
-            <span className="grid size-7 shrink-0 place-items-center rounded-full bg-zinc-800 font-mono text-[11px] font-black text-zinc-400">{r.rank}</span>
+            <span className="grid size-7 shrink-0 place-items-center rounded-full bg-zinc-800 font-mono text-[11px] font-bold text-zinc-400">{r.rank}</span>
             <button onClick={() => openTrader(r.userId)} className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
               <Avatar src={r.avatarUrl} seed={r.userId} size={32} founder={r.isFounder} className="rounded-full" />
               <div className="min-w-0"><p className="flex items-center gap-1.5 truncate text-sm font-bold text-zinc-100">{r.handle}{r.isFounder && <FounderBadge compact />}</p><p className="text-[10px] text-zinc-500">{r.trades} swaps · vol. {fmtSol(r.volumeSol)}</p></div>
             </button>
-            <div className="text-right"><p className={`font-mono text-sm font-black ${pnlCls(r.pnlSol)}`}>{signed(r.pnlSol)}</p><p className="text-[9px] text-zinc-600">PnL est.</p></div>
+            <div className="text-right"><p className={`font-mono text-sm font-bold ${pnlCls(r.pnlSol)}`}>{signed(r.pnlSol)}</p><p className="text-[9px] text-zinc-600">PnL est.</p></div>
             <FollowButton userId={r.userId} compact />
           </article>
         ))}
@@ -58,7 +58,7 @@ export function TraderSheet({ userId, onClose }: { userId: string | null; onClos
         <div className="flex items-start justify-between">
           {!t ? <Skeleton className="h-12 w-48" /> : (
             <div className="flex min-w-0 items-center gap-3"><Avatar src={t.avatarUrl} seed={t.userId} size={52} founder={t.isFounder} className="rounded-full" />
-              <div className="min-w-0"><p className="flex items-center gap-1.5 truncate text-lg font-black text-zinc-100">{t.handle}{t.isFounder && <FounderBadge compact />}</p><p className="text-[11px] text-zinc-500">{t.followers} seguidores</p></div></div>
+              <div className="min-w-0"><p className="flex items-center gap-1.5 truncate text-lg font-bold text-zinc-100">{t.handle}{t.isFounder && <FounderBadge compact />}</p><p className="text-[11px] text-zinc-500">{t.followers} seguidores</p></div></div>
           )}
           <button onClick={onClose} className="grid size-8 place-items-center rounded-full text-zinc-500 hover:bg-zinc-800" aria-label="Cerrar"><X size={17} /></button>
         </div>
@@ -75,7 +75,7 @@ export function TraderSheet({ userId, onClose }: { userId: string | null; onClos
               <li key={r.id} className="flex items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900/60 p-2.5">
                 <TokenLogo mint={r.mint} symbol={r.symbol ?? '?'} size={28} />
                 <div className="min-w-0 flex-1"><p className="text-xs font-bold text-zinc-100"><span className={r.side === 'buy' ? 'text-lime-300' : 'text-red-300'}>{r.side === 'buy' ? 'Compró' : 'Vendió'}</span> ${r.symbol ?? `${r.mint.slice(0, 4)}…`}</p><p className="text-[10px] text-zinc-500">{fmtSol(r.solAmount)} · {new Date(r.createdAt).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}</p></div>
-                {r.side === 'buy' && <button onClick={() => { onClose(); openToken({ address: r.mint, symbol: r.symbol ?? '?', name: r.symbol ?? '', priceUsd: 0, change24h: 0, volume24h: 0, liquidityUsd: 0, pairAddress: '', imageUrl: null } as never); }} className="rounded-lg bg-lime-300 px-2.5 py-1.5 text-[10px] font-black text-zinc-950">Comprar igual</button>}
+                {r.side === 'buy' && <button onClick={() => { onClose(); openToken({ address: r.mint, symbol: r.symbol ?? '?', name: r.symbol ?? '', priceUsd: 0, change24h: 0, volume24h: 0, liquidityUsd: 0, pairAddress: '', imageUrl: null } as never); }} className="rounded-lg bg-lime-300 px-2.5 py-1.5 text-[10px] font-bold text-zinc-950">Comprar igual</button>}
               </li>))}</ul>
           )}
           <p className="mt-3 text-[9px] text-zinc-600">Datos de swaps hechos en CLEOPAD. Copiar no garantiza el mismo resultado. No es consejo financiero. Cada compra la decides y firmas tú.</p>
@@ -97,7 +97,7 @@ export function BuySolSheet({ open, onClose }: { open: boolean; onClose: () => v
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/70 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Comprar SOL" onClick={onClose} data-testid="sheet-buy-sol">
       <div className="w-full max-w-[480px] animate-fade-up rounded-t-3xl border border-b-0 border-zinc-700 bg-zinc-950 p-5 pb-8" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between"><h2 className="text-lg font-black text-zinc-100">Comprar SOL</h2><button onClick={onClose} className="grid size-8 place-items-center rounded-full text-zinc-500 hover:bg-zinc-800" aria-label="Cerrar"><X size={17} /></button></div>
+        <div className="flex items-center justify-between"><h2 className="text-lg font-bold text-zinc-100">Comprar SOL</h2><button onClick={onClose} className="grid size-8 place-items-center rounded-full text-zinc-500 hover:bg-zinc-800" aria-label="Cerrar"><X size={17} /></button></div>
         <p className="mt-1 text-xs text-zinc-400">Compra SOL con Pago Móvil o transferencia a otra persona en un P2P, y envíalo a tu wallet de CLEOPAD.</p>
         <div className="mt-3 flex items-center justify-between gap-3">
           <p className="text-[11px] text-zinc-400">Moneda: <span className="font-bold text-zinc-200">{current}</span></p>
