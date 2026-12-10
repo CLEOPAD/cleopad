@@ -87,6 +87,7 @@ import { PortfolioPage } from '@/components/portfolio';
 import { BuySolButton, BuySolSheet, TopTraders, TraderSheet } from '@/components/traders';
 import { FollowButton, Leaderboard, NotificationsBell, ReferralCapture, ReferralCard, TokenSearch } from '@/components/social';
 import { CallSocial } from '@/components/call-social';
+import { ReferralBanner, TrustCounter } from '@/components/trust';
 
 type Tab = 'explorar' | 'lanzar' | 'calls' | 'live' | 'cartera' | 'perfil';
 type CallsFilter = 'all' | 'new' | 'saved';
@@ -327,6 +328,8 @@ function Explore({ setTab, notify, userId, authenticated }: { setTab: (tab: Tab)
     <InstallBanner />
     <section className="pt-2"><div className="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-lime-300"><span className="size-1.5 animate-pulse-dot rounded-full bg-lime-300" /> Terminal social</div><h1 className="max-w-[340px] text-[38px] font-black leading-[.95] tracking-[-0.065em] text-zinc-100">Descubre antes<br /><span className="neon-text">que el mercado.</span></h1><p className="mt-4 max-w-[310px] text-sm leading-relaxed text-zinc-500">Pares nuevos de Solana, datos claros y una comunidad que se mueve rápido.</p></section>
     <TokenSearch />
+    <TrustCounter />
+    <ReferralBanner onOpen={() => setTab('perfil')} />
     <TopCoins tokens={data} loading={market.isLoading} />
     <Watchlist authenticated={authenticated} userId={userId} />
     <div className="grid grid-cols-2 gap-2"><StatPill icon={Search} value={market.isLoading ? '…' : String(data.length)} label="Pares activos" /><StatPill icon={TrendingUp} value={market.isLoading ? '…' : formatUsd(totalVolume)} label="Volumen 24h" /></div>
@@ -789,7 +792,7 @@ function AppShell() {
   useEffect(() => {
     const mint = new URLSearchParams(window.location.search).get('mint');
     if (!mint || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) return;
-    request<LaunchToken>(`/dbc/token/${mint}`).then(setSheetToken).catch(() => undefined);
+    request<LaunchToken>(`/dbc/token/${mint}`).then(setSheetToken).catch(() => request<MarketToken>(`/tokens/${mint}`).then(setSheetToken).catch(() => undefined));
   }, []);
 
   useEffect(() => {
