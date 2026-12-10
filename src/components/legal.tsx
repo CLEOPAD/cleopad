@@ -114,11 +114,23 @@ export function LegalLinks({ className = '' }: { className?: string }) {
   );
 }
 
+/** Contenido completo (Términos, Aviso de riesgo y Privacidad) para la página /legal. */
+export function LegalBody() {
+  return <>
+    <h2 className="mt-5 text-base font-black text-zinc-100">Aviso de riesgo</h2><Riesgos />
+    <h2 className="mt-7 text-base font-black text-zinc-100">Términos de uso</h2><Terminos />
+    <h2 className="mt-7 text-base font-black text-zinc-100">Privacidad</h2><Privacidad />
+  </>;
+}
+
 export function LegalFooter() {
   return (
     <footer className="mt-8 border-t border-zinc-900 pt-4 text-center">
       <p className="text-[10px] leading-relaxed text-zinc-600">CLEOPAD no es consejo financiero. Operar monedas es de alto riesgo y puedes perderlo todo.</p>
       <LegalLinks className="mt-1" />
+      <p className="mt-1 text-[10px] leading-relaxed text-zinc-600" data-testid="info-links">
+        <a href="/como-funciona" className="underline decoration-zinc-700 underline-offset-2 hover:text-zinc-300">Cómo funciona</a> · <a href="/transparencia" className="underline decoration-zinc-700 underline-offset-2 hover:text-zinc-300">Transparencia</a> · <a href="/proximamente" className="underline decoration-zinc-700 underline-offset-2 hover:text-zinc-300">Próximamente</a> · <a href="/legal" className="underline decoration-zinc-700 underline-offset-2 hover:text-zinc-300">Legal</a>
+      </p>
     </footer>
   );
 }

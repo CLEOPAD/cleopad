@@ -204,6 +204,7 @@ export async function launchConfigPublic(env: Env, db: Supabase | null) {
       supply: cfg?.totalSupply ?? s.supply, migrationSol: cfg ? solOf(cfg.thresholdLamports) : s.migrationSol, startFeeBps: s.startFeeBps, endFeeBps: s.endFeeBps,
       creatorFeePct: cfg?.creatorFeePct ?? s.creatorFeePct, decimals: cfg?.decimals ?? 6, pctOnMigration: s.pctOnMigration, lockedLiquidityPct: 100,
     },
+    wallets: { treasury, payout }, // direcciones públicas (solo lectura) para la página de Transparencia
     site: siteUrl(env),
   };
 }

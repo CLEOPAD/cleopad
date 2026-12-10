@@ -145,7 +145,8 @@ function CreateLaunch({ onDone }: { onDone: (t: LaunchToken) => void }) {
   const [telegram, setTelegram] = useState('');
   const [website, setWebsite] = useState('');
   const [devBuy, setDevBuy] = useState('0');
-  const [accepted, setAccepted] = useState(false);
+  const [accepted, setAcceptedRaw] = useState(() => { try { return localStorage.getItem('cleopad:ack-launch') === '1'; } catch { return false; } });
+  const setAccepted = (v: boolean) => { setAcceptedRaw(v); try { if (v) localStorage.setItem('cleopad:ack-launch', '1'); else localStorage.removeItem('cleopad:ack-launch'); } catch { /* modo privado */ } };
   const [image, setImage] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>('idle');
   const [error, setError] = useState<string | null>(null);

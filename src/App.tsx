@@ -67,6 +67,7 @@ import {
 } from '@/lib/api';
 import { useQueryClient } from '@tanstack/react-query';
 import { Route, Switch, Router as WouterRouter } from 'wouter';
+import { ComoFunciona, LegalPage, Proximamente, Transparencia } from '@/pages/info';
 import NotFound from '@/pages/not-found';
 import { AppProvider, feeLabel, useApp } from '@/lib/app-context';
 import { FounderBadge, VerifiedBadge } from '@/components/verified';
@@ -147,6 +148,9 @@ function Header({ setTab, notify }: { setTab: (tab: Tab) => void; notify: (messa
         <div className="mx-auto max-w-[480px] border-t border-zinc-800 bg-zinc-950 px-4 py-3">
           <button onClick={() => { setTab('perfil'); setMenuOpen(false); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm text-zinc-300 hover:bg-zinc-900" data-testid="button-menu-profile"><UserRound size={16} /> Mi perfil <ChevronRight className="ml-auto" size={15} /></button>
           <button onClick={() => { openBuySol(); setMenuOpen(false); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-bold text-lime-300 hover:bg-zinc-900" data-testid="button-menu-buy-sol"><WalletCards size={16} /> Comprar SOL <ChevronRight className="ml-auto" size={15} /></button>
+          <a href="/como-funciona" className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm text-zinc-300 hover:bg-zinc-900" data-testid="button-menu-how">Cómo funciona <ChevronRight className="ml-auto" size={15} /></a>
+          <a href="/transparencia" className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm text-zinc-300 hover:bg-zinc-900" data-testid="button-menu-transparency">Transparencia <ChevronRight className="ml-auto" size={15} /></a>
+          <a href="/proximamente" className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm text-zinc-300 hover:bg-zinc-900" data-testid="button-menu-roadmap">Próximamente <ChevronRight className="ml-auto" size={15} /></a>
           <button onClick={() => { notify('Las preferencias de cuenta se gestionan desde tu sesión de Privy'); setMenuOpen(false); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm text-zinc-300 hover:bg-zinc-900" data-testid="button-menu-settings"><Settings2 size={16} /> Preferencias <ChevronRight className="ml-auto" size={15} /></button>
         </div>
       )}
@@ -844,7 +848,7 @@ function AppShell() {
 }
 
 function Router() {
-  return <Switch><Route path="/" component={AppShell} /><Route path="/calls/:id" component={AppShell} /><Route component={NotFound} /></Switch>;
+  return <Switch><Route path="/" component={AppShell} /><Route path="/calls/:id" component={AppShell} /><Route path="/como-funciona" component={ComoFunciona} /><Route path="/transparencia" component={Transparencia} /><Route path="/proximamente" component={Proximamente} /><Route path="/legal" component={LegalPage} /><Route component={NotFound} /></Switch>;
 }
 
 export default function App() {

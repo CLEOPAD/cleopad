@@ -8,6 +8,7 @@ export type LaunchConfig = {
   launchFee: { totalSol: number; appSol: number; curveSol: number };
   swapFeeBps: number; referralShareBps: number; maxDevBuySol: number;
   curve: { supply: number; migrationSol: number; startFeeBps: number; endFeeBps: number; creatorFeePct: number; decimals: number; pctOnMigration: number; lockedLiquidityPct: number };
+  wallets?: { treasury: string | null; payout: string | null };
   site: string;
 };
 export type LaunchFeed = { king: LaunchToken | null; new: LaunchToken[]; graduating: LaunchToken[]; graduated: LaunchToken[]; total: number; solUsd: number; enabled?: boolean };
