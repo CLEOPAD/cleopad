@@ -17,6 +17,7 @@ import { routeV3 } from '../_lib/routes-v3';
 import { cleanChat, routeV4 } from '../_lib/routes-v4';
 import { MAJOR_MINTS } from '../_lib/majors';
 import { routeDbc } from '../_lib/routes-dbc';
+import { routeTrust } from '../_lib/routes-trust';
 import { hotWalletBalance, owedByReferrer, payoutAddress, payoutConfig } from '../_lib/payouts';
 
 type CallRow = {
@@ -743,6 +744,8 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
     }
   }
 
+  const trust = await routeTrust(request, env, segments);
+  if (trust) return trust;
   const dbc = await routeDbc(request, env, segments);
   if (dbc) return dbc;
   const v4 = await routeV4(request, env, segments);
