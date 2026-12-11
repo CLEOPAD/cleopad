@@ -38,8 +38,7 @@ export function SubscribeCard() {
   };
   return (
     <section className="card p-4" data-testid="subscribe-card">
-      <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-500"><Mail size={13} /> Alertas en tu correo</p>
-      <p className="mt-1 text-sm font-bold text-zinc-100">Alertas en tu correo</p>
+      <p className="flex items-center gap-1.5 text-sm font-bold text-zinc-100"><Mail size={14} className="text-lime-300" /> Alertas en tu correo</p>
       <p className="text-[11px] text-zinc-500">Tokens nuevos analizados y novedades de CLEOPAD. Sin spam.</p>
       <form className="mt-3 space-y-2" onSubmit={submit} noValidate>
         <div className="flex gap-2">
