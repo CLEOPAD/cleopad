@@ -128,7 +128,6 @@ export function DepositSheet({ open, onClose, solUsd }: { open: boolean; onClose
   const [view, setView] = useState<'methods' | 'crypto' | 'wallets'>('methods');
   const [last, setLast] = useState<Method | null>(null);
   const [cashBusy, setCashBusy] = useState(false);
-  const [walletBusy, setWalletBusy] = useState(false);
 
   useEffect(() => { if (open) { setView('methods'); setLast(readLast()); } }, [open]);
   useEffect(() => {
@@ -178,20 +177,6 @@ export function DepositSheet({ open, onClose, solUsd }: { open: boolean; onClose
     }
   };
 
-  const connectExternalWallet = async () => {
-    if (!wallet) return;
-    setWalletBusy(true);
-    onClose();
-    try {
-      await fundWallet({ address: wallet, options: { chain: 'solana:mainnet', asset: 'native-currency', defaultFundingMethod: 'wallet' } });
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e ?? '');
-      if (!/exit|clos|cancel/i.test(msg)) notify('No se pudo conectar la billetera. Copia tu dirección y envía SOL desde Phantom o Solflare.');
-    } finally {
-      setWalletBusy(false);
-    }
-  };
-
   const lastBadge = (m: Method) => (last === m ? <Badge>Último uso</Badge> : null);
   const title = view === 'methods' ? 'Métodos de depósito' : view === 'crypto' ? 'Depositar cripto' : 'Desde otra billetera';
 
@@ -229,9 +214,10 @@ export function DepositSheet({ open, onClose, solUsd }: { open: boolean; onClose
 
         {view === 'wallets' && wallet && (
           <div className="mt-4 space-y-4">
-            <button onClick={() => void connectExternalWallet()} disabled={walletBusy} className="flex w-full items-center justify-center gap-2 rounded-2xl bg-lime-300 py-3 text-sm font-bold text-zinc-950 transition hover:bg-lime-200 disabled:opacity-60" data-testid="button-deposit-connect-wallet">
-              {walletBusy ? <LoaderCircle size={15} className="animate-spin" /> : <ArrowDownToLine size={15} />} Conectar Phantom o Solflare
-            </button>
+            <a href={`solana:${wallet}?label=CLEOPAD&message=Dep%C3%B3sito%20a%20CLEOPAD`} className="flex w-full items-center justify-center gap-2 rounded-2xl bg-lime-300 py-3 text-sm font-bold text-zinc-950 transition hover:bg-lime-200" data-testid="link-deposit-open-wallet">
+              <ArrowDownToLine size={15} /> Abrir mi billetera
+            </a>
+            <p className="text-center text-[11px] text-zinc-500" data-testid="text-deposit-wallet-hint">Si no se abre, usa los pasos manuales</p>
             <div className="space-y-2 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4 text-xs leading-relaxed text-zinc-400">
               <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">O envía manualmente</p>
               <p>1. Abre Phantom o Solflare y toca «Enviar».</p>
