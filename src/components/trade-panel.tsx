@@ -11,6 +11,7 @@ import { useSwapper, type SwapPhase } from '@/lib/trade';
 import { feedback } from '@/lib/feedback';
 import { useApp } from '@/lib/app-context';
 import { TokenLogo } from '@/components/coin';
+import { useBuyWithCard } from '@/components/buy-card';
 
 const SLIPPAGE_KEY = 'cleopad:slippageBps';
 const readSlippage = () => { const v = Number(localStorage.getItem(SLIPPAGE_KEY)); return Number.isInteger(v) && v >= 10 && v <= 5000 ? v : 100; };
@@ -126,6 +127,7 @@ export function TradePanel({ token, curve }: { token: MarketToken; curve?: Launc
       {error && <p className="mt-2 flex items-start gap-1.5 text-xs text-red-200" role="alert"><XCircle size={14} className="mt-0.5 shrink-0" />{error}</p>}
       {lastSig && phase === 'done' && <a href={`https://solscan.io/tx/${lastSig}`} target="_blank" rel="noreferrer" className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-lime-300"><CheckCircle2 size={14} /> Swap enviado · ver en Solscan</a>}
       {authenticated && side === 'buy' && solBalance !== null && (solBalance < 0.02 || insufficient) && <button onClick={openBuySol} className="mt-3 w-full rounded-xl border border-lime-300/40 bg-lime-300/10 py-2.5 text-xs font-bold text-lime-300" data-testid="button-buy-sol-low">Saldo bajo · Comprar SOL (P2P)</button>}
+      {authenticated && side === 'buy' && solBalance !== null && (solBalance < 0.02 || insufficient) && <LowBalanceCardButton />}
       <button onClick={() => void execute()} disabled={busy || buyClosed || (authenticated && (!quote || insufficient))} className={`mt-3 flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${side === 'buy' ? 'bg-lime-300 text-zinc-950' : 'bg-fuchsia-400 text-zinc-950'}`} data-testid="button-execute-trade">
         {busy ? <><LoaderCircle size={15} className="animate-spin" />{phaseLabel[phase]}</> : !authenticated ? 'Conecta tu wallet para operar' : buyClosed ? 'Curva llena · graduando…' : insufficient ? 'Saldo insuficiente' : side === 'buy' ? `Comprar $${token.symbol}` : `Vender $${token.symbol}`}
       </button>
@@ -193,3 +195,9 @@ export function AlertForm({ token }: { token: MarketToken }) {
   );
 }
 
+
+/** Aviso de saldo bajo: compra SOL con tarjeta (Privy → MoonPay / Coinbase). */
+function LowBalanceCardButton() {
+  const { buy, busy } = useBuyWithCard();
+  return <button onClick={() => void buy()} disabled={busy} className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-lime-300 py-2.5 text-xs font-bold text-zinc-950 disabled:opacity-60" data-testid="button-buy-card-low">{busy ? 'Abriendo…' : 'Comprar con tarjeta · desde ~$20'}</button>;
+}

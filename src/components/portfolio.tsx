@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/trade-panel';
 import { TokenLogo } from '@/components/coin';
 import { useTokenBatch } from '@/lib/api-v3';
 import type { MarketToken } from '@/lib/api';
+import { BuyWithCardButton, BuyWithCardNote } from '@/components/buy-card';
 
 const toMarket = (h: Holding): MarketToken => ({ address: h.mint, pairAddress: '', name: h.name, symbol: h.symbol, priceUsd: h.priceUsd, change24h: 0, volume24h: 0, liquidityUsd: 0, marketCap: null, imageUrl: h.icon });
 
@@ -23,7 +24,7 @@ export function PortfolioPage() {
   return (
     <section className="space-y-5 pt-2" data-testid="portfolio-page">
       <Hero />
-      <button onClick={openBuySol} className="flex w-full items-center justify-center gap-2 rounded-2xl border border-lime-300/40 bg-lime-300/10 py-3 text-sm font-bold text-lime-300" data-testid="button-buy-sol"><Wallet size={15} /> Comprar SOL</button>
+      <div className="space-y-2"><BuyWithCardButton solUsd={p?.solPriceUsd} testId="button-buy-card-portfolio" /><BuyWithCardNote className="px-1" /><button onClick={openBuySol} className="flex w-full items-center justify-center gap-2 rounded-2xl border border-lime-300/40 bg-lime-300/10 py-3 text-sm font-bold text-lime-300" data-testid="button-buy-sol"><Wallet size={15} /> Comprar SOL (P2P)</button></div>
       {!wallet ? <p className="rounded-2xl border border-zinc-800 p-4 text-sm text-zinc-500">Tu sesión no tiene wallet Solana de Privy todavía.</p> : q.isLoading || !p ? <PortfolioSkeleton /> : <>
         <Summary p={p} onShare={() => setCard({ title: 'Mi cartera', pnlSol: p.totals.pnlSol, pnlPct: p.totals.pnlPct, pnlUsd: p.totals.pnlUsd })} />
         <div className="space-y-2.5">
