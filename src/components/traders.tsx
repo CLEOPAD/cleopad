@@ -12,7 +12,7 @@ import { FollowButton } from '@/components/social';
 import { Skeleton } from '@/components/trade-panel';
 import { TokenLogo } from '@/components/coin';
 import { FIATS, p2pLinks, useP2pFiat, type Fiat } from '@/lib/p2p';
-import { BuyWithCardButton, BuyWithCardNote } from '@/components/buy-card';
+import { DepositButton, DepositNote } from '@/components/deposit-sheet';
 
 const pnlCls = (v: number) => (v >= 0 ? 'text-lime-300' : 'text-red-300');
 const signed = (v: number) => `${v >= 0 ? '+' : ''}${fmtSol(v)}`;
@@ -99,7 +99,7 @@ export function BuySolSheet({ open, onClose }: { open: boolean; onClose: () => v
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/70 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Comprar SOL" onClick={onClose} data-testid="sheet-buy-sol">
       <div className="w-full max-w-[480px] animate-fade-up rounded-t-3xl border border-b-0 border-zinc-700 bg-zinc-950 p-5 pb-8" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between"><h2 className="text-lg font-bold text-zinc-100">Comprar SOL</h2><button onClick={onClose} className="grid size-8 place-items-center rounded-full text-zinc-500 hover:bg-zinc-800" aria-label="Cerrar"><X size={17} /></button></div>
-        <div className="mt-3 space-y-1.5 rounded-2xl border border-lime-300/25 bg-lime-300/5 p-3"><BuyWithCardButton testId="button-buy-card-sheet" /><BuyWithCardNote /></div>
+        <div className="mt-3 space-y-1.5 rounded-2xl border border-lime-300/25 bg-lime-300/5 p-3"><DepositButton testId="button-deposit-sheet" /><DepositNote /></div>
         <p className="mt-4 text-[10px] font-bold uppercase tracking-wider text-zinc-500">O por P2P</p>
         <p className="mt-1 text-xs text-zinc-400">Compra SOL con Pago Móvil o transferencia a otra persona en un P2P, y envíalo a tu wallet de CLEOPAD.</p>
         <div className="mt-3 flex items-center justify-between gap-3">

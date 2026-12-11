@@ -11,7 +11,7 @@ import { useSwapper, type SwapPhase } from '@/lib/trade';
 import { feedback } from '@/lib/feedback';
 import { useApp } from '@/lib/app-context';
 import { TokenLogo } from '@/components/coin';
-import { useBuyWithCard } from '@/components/buy-card';
+import { DepositButton } from '@/components/deposit-sheet';
 
 const SLIPPAGE_KEY = 'cleopad:slippageBps';
 const readSlippage = () => { const v = Number(localStorage.getItem(SLIPPAGE_KEY)); return Number.isInteger(v) && v >= 10 && v <= 5000 ? v : 100; };
@@ -196,8 +196,7 @@ export function AlertForm({ token }: { token: MarketToken }) {
 }
 
 
-/** Aviso de saldo bajo: compra SOL con tarjeta (Privy → MoonPay / Coinbase). */
+/** Aviso de saldo bajo: abre la hoja «Depositar» (cripto, tarjeta o billeteras). */
 function LowBalanceCardButton() {
-  const { buy, busy } = useBuyWithCard();
-  return <button onClick={() => void buy()} disabled={busy} className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-lime-300 py-2.5 text-xs font-bold text-zinc-950 disabled:opacity-60" data-testid="button-buy-card-low">{busy ? 'Abriendo…' : 'Comprar con tarjeta · desde ~$20'}</button>;
+  return <DepositButton compact testId="button-deposit-low" />;
 }
