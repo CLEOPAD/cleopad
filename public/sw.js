@@ -1,11 +1,9 @@
-/* CLEOPAD service worker: shell offline, caché de assets y Web Push. Nunca cachea /api salvo lecturas públicas de mercado (con respaldo offline). */
-const VERSION = 'cleopad-v5';
+/* CLEOPAD service worker: shell offline, caché de assets y Web Push. NUNCA cachea /api (todo va siempre a la red; solo se guardan los logos de tokens). */
+const VERSION = 'cleopad-v6';
 const SHELL = 'shell-' + VERSION;
 const ASSETS = 'assets-' + VERSION;
-const DATA = 'data-' + VERSION;
 const LOGOS = 'logos-' + VERSION;
 const PRECACHE = ['/', '/offline.html', '/logo.svg', '/icon-192.png', '/manifest.webmanifest'];
-const DATA_PATHS = ['/api/market/explore', '/api/market/live', '/api/fees', '/api/verified/tokens', '/api/verified/users', '/api/swap/config'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(SHELL).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
@@ -42,11 +40,7 @@ self.addEventListener('fetch', (event) => {
     }));
     return;
   }
-  if (url.pathname.startsWith('/api/')) {
-    if (!DATA_PATHS.includes(url.pathname)) return; // el resto de la API va siempre a la red
-    event.respondWith(fetch(req).then((res) => { if (res.ok) { const copy = res.clone(); caches.open(DATA).then((c) => c.put(req, copy)); } return res; }).catch(async () => (await caches.match(req)) || new Response(JSON.stringify({ error: 'Sin conexión' }), { status: 503, headers: { 'content-type': 'application/json' } })));
-    return;
-  }
+  if (url.pathname.startsWith('/api/')) return; // la API nunca se cachea
   if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/avatars/') || /\.(png|svg|webmanifest|woff2?)$/.test(url.pathname)) {
     // Archivos con hash o estáticos: caché primero, y se refresca en segundo plano.
     event.respondWith(caches.open(ASSETS).then(async (cache) => {

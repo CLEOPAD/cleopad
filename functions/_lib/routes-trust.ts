@@ -6,6 +6,7 @@ import { json } from './http';
 import { rpcWithFallback } from './fees';
 import { Supabase } from './supabase';
 import { poolOfMint, readConfig } from './dbc';
+import { analyzeMint } from './analyze';
 
 const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const hasDb = (env: Env) => Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY);
@@ -104,6 +105,7 @@ export async function routeTrust(request: Request, env: Env, segments: string[])
   const [a, b, c] = segments;
   if (request.method !== 'GET') return null;
   if (a === 'tokens' && b && MINT_RE.test(b) && c === 'badges') return json(await tokenBadges(env, b), 200, { 'cache-control': 'public, max-age=60' });
+  if (a === 'analyze' && !b) return json(await analyzeMint(env, (new URL(request.url).searchParams.get('mint') ?? '').trim()), 200, { 'cache-control': 'public, max-age=60' });
   if (a === 'stats' && b === 'public') return json(await publicStats(env), 200, { 'cache-control': 'public, max-age=300' });
   return null;
 }

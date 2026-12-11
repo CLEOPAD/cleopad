@@ -14,6 +14,7 @@ import { Skeleton } from '@/components/trade-panel';
 import { FounderBadge, VerifiedBadge } from '@/components/verified';
 import { Avatar } from '@/components/brand';
 import { TokenLogo } from '@/components/coin';
+import { InviteButton } from '@/components/trust';
 
 /** Seguir / dejar de seguir a un trader o caller. */
 export function FollowButton({ userId: target, compact = false }: { userId: string; compact?: boolean }) {
@@ -143,7 +144,7 @@ export function ReferralCard() {
       <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-500"><Gift size={13} /> Invita y gana</p>
       {q.isLoading || !q.data ? <div className="mt-3 space-y-2"><Skeleton className="h-8 w-40" /><Skeleton className="h-3 w-full" /></div> : <>
         <p className="mt-2 text-lg font-bold leading-tight text-zinc-100">Gana el <span className="text-lime-300">{q.data.shareBps / 100}%</span> de la comisión de cada swap de tus referidos</p><p className="mt-1 text-xs text-zinc-500">Comparte tu enlace personal: cuando alguien entre con él y opere, ganas SOL automáticamente.</p>
-        <div className="mt-3 flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950 p-2 pl-3"><span className="font-mono text-lg font-bold tracking-widest text-lime-300" data-testid="referral-code">{q.data.code}</span><span className="min-w-0 flex-1 truncate font-mono text-[10px] text-zinc-600">{link}</span><button onClick={() => void copy()} className="flex items-center gap-1 rounded-lg bg-lime-300 px-2.5 py-1.5 text-[11px] font-bold text-zinc-950">{copied ? <Check size={12} /> : <Copy size={12} />}{copied ? 'Copiado' : 'Copiar'}</button><button onClick={() => void share()} aria-label="Compartir enlace" className="grid size-8 place-items-center rounded-lg border border-zinc-700 text-zinc-300" data-testid="button-referral-share"><Share2 size={14} /></button></div>
+        <div className="mt-3"><InviteButton /></div><div className="mt-3 flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950 p-2 pl-3"><span className="font-mono text-lg font-bold tracking-widest text-lime-300" data-testid="referral-code">{q.data.code}</span><span className="min-w-0 flex-1 truncate font-mono text-[10px] text-zinc-600">{link}</span><button onClick={() => void copy()} className="flex items-center gap-1 rounded-lg bg-lime-300 px-2.5 py-1.5 text-[11px] font-bold text-zinc-950">{copied ? <Check size={12} /> : <Copy size={12} />}{copied ? 'Copiado' : 'Copiar'}</button><button onClick={() => void share()} aria-label="Compartir enlace" className="grid size-8 place-items-center rounded-lg border border-zinc-700 text-zinc-300" data-testid="button-referral-share"><Share2 size={14} /></button></div>
         <button onClick={shareX} className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-zinc-800/60 py-2.5 text-xs font-bold text-zinc-100" data-testid="button-referral-x">Compartir en X</button>
         <div className="mt-3 grid grid-cols-3 gap-2 text-center">
           <div className="rounded-xl bg-zinc-900 p-2"><p className="font-mono text-base font-bold text-zinc-100">{q.data.referredCount}</p><p className="text-[9px] uppercase tracking-wider text-zinc-500">Referidos</p></div>

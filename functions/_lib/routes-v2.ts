@@ -27,7 +27,7 @@ const DEX = 'https://api.dexscreener.com';
 
 type DexPair = { pairAddress?: string; dexId?: string; url?: string; liquidity?: { usd?: number }; volume?: { h24?: number }; priceChange?: { h24?: number }; priceUsd?: string; pairCreatedAt?: number; baseToken?: { address?: string; name?: string; symbol?: string }; info?: { imageUrl?: string; socials?: unknown[]; websites?: unknown[] }; marketCap?: number; fdv?: number };
 
-async function dexPairs(env: Env, mint: string): Promise<DexPair[]> {
+export async function dexPairs(env: Env, mint: string): Promise<DexPair[]> {
   return cached(`dex:pairs:${mint}`, 30, async () => {
     const r = await fetch(`${env.DEXSCREENER_API_URL ?? DEX}/tokens/v1/solana/${mint}`, { signal: AbortSignal.timeout(10_000), headers: UA_HEADERS });
     if (!r.ok) return [];

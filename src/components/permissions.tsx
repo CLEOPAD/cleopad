@@ -63,7 +63,7 @@ export function InstallBanner() {
   return (
     <div className="mb-3 flex items-center gap-3 rounded-2xl border border-lime-300/25 bg-lime-300/10 p-3" data-testid="install-banner">
       <img src="/icon-192.png" alt="" width={40} height={40} className="size-10 rounded-xl" />
-      <div className="min-w-0 flex-1"><p className="text-sm font-bold text-zinc-100">Instala CLEOPAD</p><p className="text-[11px] leading-snug text-zinc-400">{ios ? 'Toca Compartir y luego “Añadir a pantalla de inicio”.' : 'Acceso directo, pantalla completa y avisos.'}</p></div>
+      <div className="min-w-0 flex-1"><p className="text-sm font-bold text-zinc-100">Instala CLEOPAD</p><p className="text-[11px] leading-snug text-zinc-400">{ios ? 'Toca Compartir y luego “Agregar a inicio”.' : 'Acceso directo, pantalla completa y avisos.'}</p></div>
       {!ios && <button onClick={() => void install().then((ok) => ok && feedback.success())} className="rounded-full bg-lime-300 px-3.5 py-2 text-xs font-bold text-zinc-950" data-testid="button-install">Instalar</button>}
       <button onClick={close} aria-label="Cerrar" className="text-zinc-500"><X size={16} /></button>
     </div>
@@ -96,7 +96,7 @@ export function PermissionsCard() {
           {n.status === 'unsupported' || n.status === 'denied' ? <Pill ok={false} text={n.status === 'denied' ? 'Bloqueadas' : 'No disponible'} /> :
             authenticated ? <Toggle on={notifOn && n.push || notifOn} label="Notificaciones" testid="toggle-notifs" onChange={async (v) => { if (v) { const r = await n.enable(); notify(r === 'push' ? 'Notificaciones activadas' : r === 'local' ? 'Activadas con la app abierta' : 'Permiso no concedido'); } else { await n.disable(); notify('Notificaciones push desactivadas en este dispositivo'); } }} /> : <Pill ok={false} text="Inicia sesión" />}
         </Row>
-        <Row icon={Smartphone} title="Instalar la app" hint={installed ? 'Ya la tienes instalada.' : ios ? 'Compartir → Añadir a pantalla de inicio.' : canInstall ? 'Pantalla completa y acceso directo.' : 'Usa el menú del navegador → Instalar.'}>
+        <Row icon={Smartphone} title="Instalar la app" hint={installed ? 'Ya la tienes instalada.' : ios ? 'Compartir > Agregar a inicio.' : canInstall ? 'Pantalla completa y acceso directo.' : 'Usa el menú del navegador → Instalar.'}>
           {installed ? <Pill ok text="Instalada" /> : canInstall ? <button onClick={() => void install()} className="flex items-center gap-1 rounded-full bg-lime-300 px-3 py-1.5 text-[11px] font-bold text-zinc-950" data-testid="button-install-profile"><Download size={12} /> Instalar</button> : <Pill ok={false} text={ios ? 'Manual' : 'No disponible'} />}
         </Row>
         <Row icon={ClipboardCopy} title="Portapapeles" hint="Copiar tu enlace de referido, direcciones y la tarjeta de PnL."><Pill ok={clip !== 'denied'} text={clip === 'denied' ? 'Bloqueado' : 'Listo'} /></Row>

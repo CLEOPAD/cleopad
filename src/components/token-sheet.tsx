@@ -4,7 +4,7 @@ import { ArrowUpRight, BadgeCheck, Copy, LoaderCircle, Share2, ShieldCheck, Shie
 import { adminSetTokenVerified, getAdminOverviewQueryKey, submitVerificationRequest, type MarketToken } from '@/lib/api';
 import { feeLabel, useApp } from '@/lib/app-context';
 import { VerifiedBadge } from '@/components/verified';
-import { AlertForm, SafetyCard, TradePanel } from '@/components/trade-panel';
+import { AlertForm, TradePanel } from '@/components/trade-panel';
 import { PriceChart } from '@/components/chart';
 import { TokenLogo } from '@/components/coin';
 import { copyText, shareLink } from '@/lib/push';
@@ -14,7 +14,7 @@ import { LaunchCard, LaunchedBadge } from '@/components/launchpad';
 import { useLaunchToken } from '@/lib/api-dbc';
 import { isMajor } from '@/lib/majors';
 import { useQueryClient } from '@tanstack/react-query';
-import { SecurityBadges } from '@/components/trust';
+import { AnalyzePanel, SecurityBadges } from '@/components/trust';
 import { ShareTokenDialog } from '@/components/share-token';
 
 const usd = (v: number | null | undefined) => (v == null ? '—' : `$${new Intl.NumberFormat('es-ES', { notation: 'compact', maximumFractionDigits: 2 }).format(v)}`);
@@ -104,7 +104,7 @@ export function TokenSheet({ token: tokenIn, onClose }: { token: MarketToken | n
         {isLaunched && <LaunchCard mint={token.address} />}
         <PriceChart mint={token.address} pair={live.pair || token.pairAddress || null} live={live} />
         <TradePanel token={token} curve={curve} />
-        <SafetyCard mint={token.address} />
+        <AnalyzePanel mint={token.address} />
         <AlertForm token={token} />
         <p className="mt-3 break-all rounded-xl bg-zinc-900 px-3 py-2 font-mono text-[10px] text-zinc-500">{token.address}</p>
         <button onClick={() => setShareOpen(true)} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-lime-300 py-3 text-sm font-bold text-zinc-950" data-testid="button-share-token"><Share2 size={15} /> Compartir ${token.symbol}</button>
