@@ -11,6 +11,12 @@ export interface Env {
   PRIVY_JWKS_URL?: string;
   /** Opcional: si es "1", solo se usa SOLANA_RPC_URL (sin RPC públicos de respaldo). */
   SOLANA_RPC_STRICT?: string;
+  /** Red: "devnet" o mainnet (por defecto). También se activa devnet por el host devnet.* (ver cluster.ts). */
+  SOLANA_CLUSTER?: string;
+  /** Secreto opcional: RPC de devnet (p. ej. Helius devnet). */
+  DEVNET_RPC_URL?: string;
+  /** Dirección de la config DBC de devnet. */
+  DEVNET_DBC_CONFIG?: string;
 
   // ---- Admin único (se comprueba SOLO en el servidor) ----
   /** Ids de usuario de Privy con rol admin, separados por comas (did:privy:...). */

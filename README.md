@@ -229,3 +229,19 @@ node test/tx-build.mjs    # la transacción de comisión (transferencia + memo) 
 
 `node preview/screenshots.mjs` (`preview/screenshots-v2.mjs` → `/workspace/cleopad-review/v2/`, `preview/screenshots-v3.mjs` → `/workspace/cleopad-review/v3/`, `preview/screenshots-v5.mjs` → `/workspace/cleopad-review/v5/`) compila una variante con `VITE_MOCK=1` (Privy y la wallet simulados, **solo** en `preview/`) y
 captura pantallas de 390×844 con datos de ejemplo. El login real de Privy y el pago real on-chain no se pueden probar sin dominio permitido en Privy ni fondos.
+
+## Devnet (pruebas)
+
+La red se elige al compilar. Por defecto es **mainnet** (producción no cambia).
+
+- Frontend: `VITE_SOLANA_CLUSTER=devnet` → RPC `api.devnet.solana.com`, cadena `solana:devnet` en Privy, insignia «DEVNET · pruebas» y compra con tarjeta desactivada.
+- Functions: devnet si `SOLANA_CLUSTER=devnet` o si el host empieza por `devnet.` (ver `functions/_lib/cluster.ts`). Usan el secreto `DEVNET_RPC_URL` (Helius devnet, entorno *preview*) o el RPC público, la config DBC de `DEVNET_DBC_CONFIG` (nunca la de mainnet guardada en Supabase), no guardan lanzamientos en la base de producción y prefijan la caché con `devnet:`.
+
+```bash
+npm run dev -- --mode development   # con VITE_SOLANA_CLUSTER=devnet en el entorno
+VITE_SOLANA_CLUSTER=devnet npm run build
+npx wrangler pages deploy dist --project-name cleopad --branch devnet   # → https://devnet.cleopad.pages.dev
+npm run build                                                           # volver a compilar mainnet antes de desplegar producción
+```
+
+Config DBC de devnet: `node /workspace/cleopad-respaldo/devnet/setup-devnet.mjs launch` (wallet de usar y tirar, fuera del repo; necesita SOL de devnet de faucet.solana.com). Después, fija `DEVNET_DBC_CONFIG` en el entorno *preview* de Cloudflare y vuelve a desplegar la rama devnet.

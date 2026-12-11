@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useLogin } from '@privy-io/react-auth';
+import { IS_DEVNET, DEVNET_NO_CARD } from '@/lib/cluster';
 import { useFundWallet } from '@privy-io/react-auth/solana';
 import { CreditCard, LoaderCircle } from 'lucide-react';
 import { useApp } from '@/lib/app-context';
@@ -22,6 +23,7 @@ export function useBuyWithCard(solUsd?: number | null) {
 
   const buy = async () => {
     if (!authenticated) { void login(); return; }
+    if (IS_DEVNET) { notify(DEVNET_NO_CARD); return; }
     if (!wallet) { notify('Tu wallet todavía se está creando. Intenta de nuevo en unos segundos.'); return; }
     setBusy(true);
     try {

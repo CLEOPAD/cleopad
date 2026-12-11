@@ -1,3 +1,4 @@
+import { CHAIN } from '@/lib/cluster';
 // Ejecuta un swap: el servidor arma la transacción (Jupiter + comisión + memo), la wallet de Privy
 // la firma y envía, y luego el servidor la verifica on-chain para registrar el trade (cartera, ranking, referidos).
 import { useSignAndSendTransaction, useWallets } from '@privy-io/react-auth/solana';
@@ -20,7 +21,7 @@ export function useSwapper() {
       onPhase('building');
       const built = await buildSwap({ ...params, wallet: wallet.address });
       onPhase('signing');
-      const { signature: sigBytes } = await signAndSendTransaction({ transaction: fromB64(built.transaction), wallet, chain: 'solana:mainnet' });
+      const { signature: sigBytes } = await signAndSendTransaction({ transaction: fromB64(built.transaction), wallet, chain: CHAIN });
       const signature = getBase58Decoder().decode(sigBytes);
       onPhase('confirming');
       for (let attempt = 0; attempt < 12; attempt++) {

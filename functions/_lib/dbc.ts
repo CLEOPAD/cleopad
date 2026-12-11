@@ -95,6 +95,7 @@ class NoConfig extends Error {}
 export async function configAddress(env: Env, db: Supabase | null): Promise<string | null> {
   const fromEnv = env.DBC_CONFIG?.trim();
   if (fromEnv) return fromEnv;
+  if (env.SOLANA_CLUSTER === 'devnet') return null; // devnet nunca usa la config de mainnet guardada en Supabase
   if (!db) return null;
   // Solo se cachea cuando existe: así, apenas el cron crea la config, "Lanzar" se activa sin esperar a que caduque una caché negativa.
   try {
@@ -107,6 +108,7 @@ export async function configAddress(env: Env, db: Supabase | null): Promise<stri
 }
 export async function requireConfig(env: Env, db: Supabase | null): Promise<string> {
   const c = await configAddress(env, db);
+  if (!c && env.SOLANA_CLUSTER === 'devnet') throw new HttpError(503, 'Devnet: la config DBC de pruebas aún no está activa.');
   if (!c) throw new HttpError(503, 'Estamos activando los lanzamientos (se configuran solos en unos minutos). Vuelve a intentarlo en un rato.');
   return c;
 }

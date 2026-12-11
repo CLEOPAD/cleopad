@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLogin } from '@privy-io/react-auth';
+import { IS_DEVNET, DEVNET_NO_CARD } from '@/lib/cluster';
 import { useFundWallet } from '@privy-io/react-auth/solana';
 import QRCode from 'qrcode/lib/core/qrcode';
 import { ArrowDownToLine, ArrowLeft, Check, ChevronRight, Copy, CreditCard, LoaderCircle, Plus, X } from 'lucide-react';
@@ -151,6 +152,7 @@ export function DepositSheet({ open, onClose, solUsd }: { open: boolean; onClose
 
   const openCash = async () => {
     if (needWallet() || !wallet) return;
+    if (IS_DEVNET) { notify(DEVNET_NO_CARD); return; }
     mark('cash');
     setCashBusy(true);
     // Se cierra la hoja para que el modal de Privy quede encima y sin bloqueos de foco.

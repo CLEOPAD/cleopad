@@ -1,7 +1,11 @@
 const memory = new Map<string, { expires: number; value: unknown }>();
+// Prefijo por red (devnet) para no mezclar la Cache API compartida con producción.
+let namespace = '';
+export const setCacheNamespace = (ns: string) => { namespace = ns; };
 
 /** Caché corta: Cache API de Cloudflare (compartida por datacenter) con respaldo en memoria. */
-export async function cached<T>(key: string, ttlSeconds: number, load: () => Promise<T>): Promise<T> {
+export async function cached<T>(rawKey: string, ttlSeconds: number, load: () => Promise<T>): Promise<T> {
+  const key = namespace + rawKey;
   const hit = memory.get(key);
   if (hit && hit.expires > Date.now()) return hit.value as T;
 

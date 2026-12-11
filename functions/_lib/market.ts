@@ -156,10 +156,10 @@ async function rpcGetBalance(rpc: string, address: string): Promise<number> {
 }
 
 /** Saldo SOL real. Usa SOLANA_RPC_URL si existe (p. ej. Helius gratis) y si no, RPC públicos con respaldo. */
-export async function getSolBalance(address: string, rpcOverride?: string) {
+export async function getSolBalance(address: string, rpcOverride?: string, cluster?: string) {
   if (!BASE58.test(address)) throw new HttpError(400, 'La dirección de wallet Solana no es válida.');
   return cached(`balance:${address}`, 15, async () => {
-    const endpoints = [...(rpcOverride ? [rpcOverride] : []), ...PUBLIC_RPCS];
+    const endpoints = [...(rpcOverride ? [rpcOverride] : []), ...(cluster === 'devnet' ? ['https://api.devnet.solana.com'] : PUBLIC_RPCS)];
     for (const rpc of endpoints) {
       try {
         const lamports = await rpcGetBalance(rpc, address);

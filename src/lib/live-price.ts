@@ -5,8 +5,7 @@
 import { useEffect, useState } from 'react';
 import type { Candle, Frame } from '@/lib/chart-client';
 
-const RPC_HTTP = ['https://solana-rpc.publicnode.com', 'https://api.mainnet-beta.solana.com'];
-const RPC_WS = ['wss://solana-rpc.publicnode.com', 'wss://api.mainnet-beta.solana.com'];
+import { RPC_HTTP, RPC_WS } from './cluster';
 const DEX = 'https://api.dexscreener.com';
 const JUP_V3 = 'https://lite-api.jup.ag/price/v3';
 const JUP_V2 = 'https://lite-api.jup.ag/price/v2';

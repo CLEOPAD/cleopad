@@ -18,6 +18,8 @@ import { cleanChat, routeV4 } from '../_lib/routes-v4';
 import { MAJOR_MINTS } from '../_lib/majors';
 import { routeDbc } from '../_lib/routes-dbc';
 import { routeTrust } from '../_lib/routes-trust';
+import { withCluster } from '../_lib/cluster';
+import { setCacheNamespace } from '../_lib/cache';
 import { hotWalletBalance, owedByReferrer, payoutAddress, payoutConfig } from '../_lib/payouts';
 
 type CallRow = {
@@ -128,7 +130,7 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
     return json(await getMarket(b), 200, { 'cache-control': 'public, max-age=15' });
   }
   if (a === 'solana' && b === 'balance' && c && method === 'GET') {
-    return json(await getSolBalance(c, env.SOLANA_RPC_URL));
+    return json(await getSolBalance(c, env.SOLANA_RPC_URL, env.SOLANA_CLUSTER));
   }
 
   // ---- Calls ----
@@ -758,7 +760,9 @@ async function route(request: Request, env: Env, segments: string[], waitUntil?:
   throw new HttpError(404, 'Ruta no encontrada.');
 }
 
-export const onRequest: PagesFunction<Env> = async ({ request, env, params, waitUntil }) => {
+export const onRequest: PagesFunction<Env> = async ({ request, env: baseEnv, params, waitUntil }) => {
+  const env = withCluster(request, baseEnv);
+  setCacheNamespace(env.SOLANA_CLUSTER === 'devnet' ? 'devnet:' : '');
   const raw = params.path;
   const segments = (Array.isArray(raw) ? raw : raw ? [raw] : []).map((part) => decodeURIComponent(part));
   try {

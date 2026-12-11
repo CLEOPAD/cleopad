@@ -1,5 +1,6 @@
 // Comisiones en SOL: configuración, intención de pago y verificación on-chain de la transferencia.
 import { BASE58, PUBLIC_RPCS } from './market';
+import { DEVNET_PUBLIC_RPCS } from './cluster';
 import { HttpError, type Env } from './env';
 
 export type FeeKind = 'verification' | 'launch' | 'boost';
@@ -50,7 +51,8 @@ export const feeMemo = (kind: FeeKind, ref: string, userHash: string) => `cleopa
 
 export function endpoints(env: Env): string[] {
   const own = env.SOLANA_RPC_URL ? [env.SOLANA_RPC_URL] : [];
-  return env.SOLANA_RPC_STRICT === '1' && own.length ? own : [...own, ...PUBLIC_RPCS];
+  const pub = env.SOLANA_CLUSTER === 'devnet' ? DEVNET_PUBLIC_RPCS : PUBLIC_RPCS;
+  return env.SOLANA_RPC_STRICT === '1' && own.length ? own : [...own, ...pub];
 }
 
 /** Llamada JSON-RPC con la misma lógica de respaldo que el saldo: prueba cada RPC hasta que uno responde. */

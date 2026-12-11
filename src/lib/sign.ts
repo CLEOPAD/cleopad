@@ -1,3 +1,4 @@
+import { CHAIN } from '@/lib/cluster';
 // Firma y envía una transacción ya armada por el servidor (base64) con una wallet Solana de Privy
 // (la incrustada o una externa conectada, p. ej. la de la tesorería para cobrar comisiones).
 import { useSignAndSendTransaction, useWallets } from '@privy-io/react-auth/solana';
@@ -15,7 +16,7 @@ export function useTxSigner() {
     async signAndSend(base64: string, preferred?: string | null): Promise<{ wallet: string; signature: string }> {
       const wallet = wallets.find((w) => w.address === preferred) ?? wallets[0];
       if (!wallet) throw new Error('No se encontró tu wallet Solana de Privy. Cierra sesión y vuelve a entrar.');
-      const { signature } = await signAndSendTransaction({ transaction: fromB64(base64), wallet, chain: 'solana:mainnet' });
+      const { signature } = await signAndSendTransaction({ transaction: fromB64(base64), wallet, chain: CHAIN });
       return { wallet: wallet.address, signature: getBase58Decoder().decode(signature) };
     },
   };

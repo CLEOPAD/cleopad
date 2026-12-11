@@ -1,3 +1,4 @@
+import { CHAIN } from '@/lib/cluster';
 // Pago de comisiones: construye una transferencia de SOL a la tesorería (+ memo que la liga a la
 // solicitud) y la firma/envía con la wallet Solana embebida de Privy. El servidor fija el monto,
 // el destino y el memo (POST /api/fees/intent) y luego verifica la transacción on-chain.
@@ -53,7 +54,7 @@ export function useFeePayer() {
       const wallet = wallets.find((w) => w.address === preferred) ?? wallets[0];
       if (!wallet) throw new Error('No se encontró tu wallet Solana de Privy. Cierra sesión y vuelve a entrar.');
       const transaction = buildFeeTransaction(wallet.address, intent);
-      const { signature } = await signAndSendTransaction({ transaction, wallet, chain: 'solana:mainnet' });
+      const { signature } = await signAndSendTransaction({ transaction, wallet, chain: CHAIN });
       return { wallet: wallet.address, signature: getBase58Decoder().decode(signature) };
     },
   };

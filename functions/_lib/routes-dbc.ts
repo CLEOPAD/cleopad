@@ -310,7 +310,8 @@ export async function routeDbc(request: Request, env: Env, segments: string[]): 
     if (metadataUri.length > 200) throw new HttpError(500, 'La dirección de metadatos es demasiado larga.');
 
     const built = await buildLaunchTransaction(env, db, { wallet, userId, userHash, name: token.name, symbol: token.symbol, uri: metadataUri, devBuyLamports });
-    await db.rest('dbc_launches', {
+    // En devnet no se guarda en la base de producción (las monedas de prueba no deben aparecer en mainnet).
+    if (env.SOLANA_CLUSTER !== 'devnet') await db.rest('dbc_launches', {
       method: 'POST', prefer: 'return=minimal',
       body: { user_id: userId, wallet, mint: built.mint, pool: built.pool, config: built.config, name: token.name, symbol: token.symbol, description: token.description || null, image_url: imageUrl, metadata_uri: metadataUri, twitter: token.twitter, telegram: token.telegram, website: token.website, dev_buy_lamports: devBuyLamports },
     });
@@ -449,6 +450,7 @@ export async function routeDbc(request: Request, env: Env, segments: string[]): 
       const config = str(body.config, 'config', { min: 32, max: 44 });
       const claimer: ClaimerChoice = body.claimer === 'treasury' ? 'treasury' : 'payout';
       if (!B58.test(config)) throw new HttpError(400, 'Dirección de config no válida.');
+      if (env.SOLANA_CLUSTER === 'devnet') throw new HttpError(400, 'En devnet la config se fija con la variable DEVNET_DBC_CONFIG.');
       if ((await configAddress(env, db)) && body.force !== true) throw new HttpError(409, 'Ya existe una config de CLEOPAD.');
       const view = await verifyConfigOnChain(env, config, claimerAddress(env, claimer));
       await db.rest('dbc_settings?on_conflict=key', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: [{ key: 'config', value: config, updated_by: adminId, updated_at: new Date().toISOString() }] });
