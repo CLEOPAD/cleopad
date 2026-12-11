@@ -19,6 +19,7 @@ import { MAJOR_MINTS } from '../_lib/majors';
 import { routeDbc } from '../_lib/routes-dbc';
 import { routeTrust } from '../_lib/routes-trust';
 import { withCluster } from '../_lib/cluster';
+import { subscribe, unsubscribe } from '../_lib/subscribe';
 import { setCacheNamespace } from '../_lib/cache';
 import { hotWalletBalance, owedByReferrer, payoutAddress, payoutConfig } from '../_lib/payouts';
 
@@ -114,6 +115,10 @@ async function mapCallRow(db: Supabase, env: Env, row: CallRow, userId: string |
 async function route(request: Request, env: Env, segments: string[], waitUntil?: (p: Promise<unknown>) => void): Promise<Response> {
   const method = request.method;
   const [a, b, c, d] = segments;
+
+  // ---- Lista de correo (nunca devuelve correos) ----
+  if (a === 'subscribe' && method === 'POST') return subscribe(request, env);
+  if (a === 'unsubscribe' && method === 'GET') return unsubscribe(request, env);
 
   if (a === 'healthz' && method === 'GET') {
     return json({ status: 'ok', supabaseConfigured: Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) });

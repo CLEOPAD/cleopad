@@ -90,6 +90,7 @@ import { DepositButton, DepositNote } from '@/components/deposit-sheet';
 import { FollowButton, Leaderboard, NotificationsBell, ReferralCapture, ReferralCard, TokenSearch } from '@/components/social';
 import { CallSocial } from '@/components/call-social';
 import { AnalyzeBox, ReferralBanner, TrustCounter } from '@/components/trust';
+import { SubscribeCard } from '@/components/subscribe-card';
 
 // Contador «CLEOPAD en números» oculto por ahora (números bajos). Poner true para mostrarlo de nuevo.
 const SHOW_TRUST_COUNTER = false;
@@ -337,6 +338,7 @@ function Explore({ setTab, notify, userId, authenticated }: { setTab: (tab: Tab)
     <section className="pt-3" data-testid="hero"><p className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-zinc-400"><span className="size-1.5 rounded-full bg-lime-300" /> Launchpad de Solana en español</p><h1 className="mt-4 max-w-[360px] text-[34px] font-extrabold leading-[1.05] tracking-[-0.035em] text-zinc-50 text-balance">Lanza y opera memecoins de Solana, en tu idioma.</h1><p className="mt-3 max-w-[340px] text-[15px] leading-relaxed text-zinc-400">Precios en vivo, liquidez bloqueada en cada lanzamiento y sin comisión de CLEOPAD por lanzar.</p><div className="mt-5 grid grid-cols-2 gap-2"><button onClick={() => setTab('lanzar')} className="btn btn-primary py-3" data-testid="button-hero-launch"><Rocket size={16} /> Lanzar token</button><button onClick={() => document.getElementById('radar')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} className="btn btn-secondary py-3" data-testid="button-hero-explore"><Search size={16} /> Explorar tokens</button></div></section>
     <TokenSearch />
     <AnalyzeBox />
+    <SubscribeCard />
     {SHOW_TRUST_COUNTER && <TrustCounter />}
     <ReferralBanner onOpen={() => setTab('perfil')} />
     <TopCoins tokens={data} loading={market.isLoading} />
