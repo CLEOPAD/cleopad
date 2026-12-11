@@ -110,7 +110,7 @@ export async function analyzeMint(env: Env, mint: string): Promise<Analysis> {
     checks.push({
       id: 'top10', label: 'Top 10 holders',
       status: top10Pct === null ? 'unknown' : top10Pct > 50 ? 'bad' : top10Pct > 30 ? 'warn' : 'ok',
-      detail: top10Pct === null ? 'No se pudo leer la distribución.' : `${top10Pct.toFixed(1)} % del supply${excludedPct > 0.05 ? ` (sin contar ${excludedPct.toFixed(1)} % en pools/curvas)` : ''}.`,
+      detail: top10Pct === null ? 'No se pudo leer la distribución.' : excludedPct > 90 ? `Casi todo el supply (${excludedPct.toFixed(1)} %) sigue en pools/curvas; las wallets de los 10 mayores suman ${top10Pct.toFixed(2)} %.` : `${top10Pct.toFixed(1)} % del supply${excludedPct > 0.05 ? ` (sin contar ${excludedPct.toFixed(1)} % en pools/curvas)` : ''}.`,
     });
     if (top1Pct !== null && top1Pct > 15) checks.push({ id: 'top1', label: 'Mayor holder', status: top1Pct > 30 ? 'bad' : 'warn', detail: `Una sola wallet tiene ${top1Pct.toFixed(1)} % del supply.` });
     checks.push({ id: 'supply', label: 'Supply', status: 'ok', detail: `${supply.toLocaleString('es-ES', { maximumFractionDigits: 2 })} (${decimals} decimales).` });
